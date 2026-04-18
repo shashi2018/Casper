@@ -2,18 +2,27 @@
 node_modules/
 dist/
 
-# Environment & secrets
+# Environment & secrets — never commit real credentials
 .env
 .env.*
+!.env.example
 *.key
 *.pem
 secrets/
 
-# Terraform state
+# GCP service account credentials
+*.json.key
+*-credentials.json
+*-service-account.json
+casper-2369-*.json
+service-account*.json
+
+# Terraform state & secrets
 terraform/.terraform/
 terraform/*.tfstate
 terraform/*.tfstate.backup
 terraform/*.tfvars
+!terraform/*.tfvars.example
 terraform/.terraform.lock.hcl
 
 # Build artifacts
