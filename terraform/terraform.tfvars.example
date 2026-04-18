@@ -1,0 +1,24 @@
+# Casper AI Personal Assistant - GCP Project Setup
+# Terraform Variables Example
+# Copy this file to terraform.tfvars and update with your values
+
+# Project Configuration
+project_id      = "casper-ai-assistant"
+project_name    = "Casper AI Personal Assistant"
+organization_id = ""  # Your GCP Organization ID
+billing_account = ""  # Your Billing Account ID
+
+# Region Configuration
+region        = "us-central1"
+zone          = "us-central1-a"
+multi_region  = "US"
+
+# Environment
+environment = "dev"
+
+# Alert Configuration
+alert_email          = "your-email@example.com"  # Email for alerts
+billing_alert_amount = 100.0  # Monthly budget in USD
+
+# APIs to enable (default list in variables.tf)
+# enable_apis = [...]

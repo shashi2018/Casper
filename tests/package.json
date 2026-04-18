@@ -1,0 +1,40 @@
+{
+  "name": "@casper/encryption-tests",
+  "version": "1.0.0",
+  "description": "Comprehensive test suite for Casper Cloud KMS and Secret Manager implementation",
+  "private": true,
+  "scripts": {
+    "test": "jest",
+    "test:unit": "jest --config jest.config.js --testPathPattern=tests/unit",
+    "test:integration": "jest --config jest.config.js --testPathPattern=tests/integration",
+    "test:security": "jest --config jest.config.js --testPathPattern=tests/security",
+    "test:terraform": "jest --config jest.config.js --testPathPattern=tests/terraform",
+    "test:coverage": "jest --coverage --coverageDirectory=coverage",
+    "test:watch": "jest --watch",
+    "test:ci": "jest --ci --coverage --coverageDirectory=coverage --reporters=default --reporters=jest-junit",
+    "test:performance": "jest --config jest.config.js --testPathPattern=tests/integration/performance",
+    "lint": "eslint 'tests/**/*.ts' --fix",
+    "type-check": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^8.3.0",
+    "@google-cloud/kms": "^4.5.0",
+    "@google-cloud/secret-manager": "^5.6.0",
+    "@types/jest": "^29.5.12",
+    "@types/node": "^20.11.0",
+    "jest": "^29.7.0",
+    "jest-environment-node": "^29.7.0",
+    "jest-junit": "^16.0.0",
+    "ts-jest": "^29.1.2",
+    "typescript": "^5.9.3"
+  },
+  "jest-junit": {
+    "outputDirectory": "test-results",
+    "outputName": "junit.xml",
+    "ancestorSeparator": " › ",
+    "uniqueOutputName": "false",
+    "suiteNameTemplate": "{filepath}",
+    "classNameTemplate": "{classname}",
+    "titleTemplate": "{title}"
+  }
+}

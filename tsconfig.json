@@ -1,0 +1,48 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "module": "commonjs",
+    "lib": ["ES2020"],
+    "outDir": "./dist",
+    "rootDir": "./",
+    "strict": true,
+    "esModuleInterop": true,
+    "skipLibCheck": true,
+    "forceConsistentCasingInFileNames": true,
+    "resolveJsonModule": true,
+    "declaration": true,
+    "declarationMap": true,
+    "sourceMap": true,
+    "moduleResolution": "node",
+    "types": ["node"],
+    "baseUrl": ".",
+    "paths": {
+      "@casper/encryption/*": ["src/utils/encryption/*"],
+      "@casper/secrets/*": ["src/utils/secrets/*"],
+      "@casper/bot/*": ["src/bot/*"],
+      "@casper/users/*": ["src/users/*"],
+      "@casper/pipelines/*": ["src/pipelines/*"],
+      "@casper/travel/*": ["src/travel/*"],
+      "@casper/financial/*": ["src/financial/*"],
+      "@casper/health/*": ["src/health/*"],
+      "@casper/ml/*": ["src/ml/*"],
+      "@casper/recommendations/*": ["src/recommendations/*"],
+      "@casper/pipeline/*": ["src/pipeline/*"],
+      "@casper/cache/*": ["src/cache/*"],
+      "@casper/events/*": ["src/events/*"],
+      "@casper/integrations/*": ["src/integrations/*"],
+      "@/*": ["src/*"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "tests/**/*.ts",
+    "examples/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "**/*.test.ts",
+    "**/coverage/**"
+  ]
+}

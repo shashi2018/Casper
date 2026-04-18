@@ -1,0 +1,329 @@
+// Casper Firestore Security Rules
+// Implements user-based access control and role-based permissions
+// All collections enforce proper authentication checks
+
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    
+    // ============================================================
+    // Helper Functions
+    // ============================================================
+    
+    // Check if user is authenticated
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+    
+    // Check if user owns the resource (userId matches auth.uid)
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+    
+    // Check if user is an admin (custom claim)
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.admin == true;
+    }
+    
+    // Check if user has a specific role (custom claim)
+    function hasRole(role) {
+      return isAuthenticated() && request.auth.token.roles.hasAny([role]);
+    }
+    
+    // Validate timestamp field
+    function isValidTimestamp(value) {
+      return value is timestamp || value is string;
+    }
+    
+    // Validate that only allowed fields are being modified
+    function onlyAllowedFields(allowedFields) {
+      return request.resource.data.keys().hasOnly(allowedFields);
+    }
+    
+    // Validate string length
+    function validStringLength(value, min, max) {
+      return value is string && value.size() >= min && value.size() <= max;
+    }
+    
+    // Validate number range
+    function validNumberRange(value, min, max) {
+      return value is number && value >= min && value <= max;
+    }
+    
+    // Rate limiting helper (basic implementation)
+    // In production, consider using Firebase App Check or custom rate limiting
+    function isNotSpamming(collection, maxWritesPerMinute) {
+      return true; // Placeholder - implement with Cloud Functions for production
+    }
+    
+    // ============================================================
+    // Users Collection
+    // ============================================================
+    
+    match /users/{userId} {
+      // Allow read only if user is the owner or admin
+      allow read: if isOwner(userId) || isAdmin();
+      
+      // Allow create with validation
+      allow create: if isAuthenticated() 
+        && isOwner(userId)
+        && request.resource.data.keys().hasAll(['telegramId', 'createdAt', 'lastActivity', 'isBlocked'])
+        && request.resource.data.telegramId is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.lastActivity is timestamp
+        && request.resource.data.isBlocked is bool
+        && (!request.resource.data.keys().has('preferences') || request.resource.data.preferences is map)
+        && (!request.resource.data.keys().has('integrations') || request.resource.data.integrations is map);
+      
+      // Allow update only by owner or admin, with field restrictions
+      allow update: if (isOwner(userId) || isAdmin())
+        && request.resource.data.keys().hasAll(['updatedAt'])
+        // Users cannot modify their own telegramId or isBlocked (admin only)
+        && (isAdmin() || !request.resource.data.diff(resource.data).affectedKeys().hasAny(['telegramId', 'isBlocked']))
+        // Validate updatedAt is a timestamp
+        && request.resource.data.updatedAt is timestamp;
+      
+      // Only admins can delete users
+      allow delete: if isAdmin();
+      
+      // ============================================================
+      // Users Subcollections
+      // ============================================================
+      
+      // User sessions subcollection
+      match /sessions/{sessionId} {
+        allow read, write: if isOwner(userId);
+      }
+      
+      // User notifications subcollection
+      match /notifications/{notificationId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) || hasRole('notification_service');
+        allow update: if isOwner(userId) || hasRole('notification_service');
+        allow delete: if isOwner(userId) || isAdmin();
+      }
+    }
+    
+    // ============================================================
+    // Financial Data Collection
+    // ============================================================
+    
+    match /financial_data/{financialDocId} {
+      // Allow read only if user owns the data or is admin
+      allow read: if isAuthenticated() 
+        && (isOwner(resource.data.userId) || isAdmin() || hasRole('financial_analyst'));
+      
+      // Allow create with validation
+      allow create: if isAuthenticated()
+        && isOwner(request.resource.data.userId)
+        && request.resource.data.keys().hasAll(['userId', 'createdAt', 'updatedAt'])
+        && request.resource.data.userId is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+      
+      // Allow update only by owner or admin
+      allow update: if isAuthenticated()
+        && (isOwner(resource.data.userId) || isAdmin())
+        && request.resource.data.updatedAt is timestamp
+        // userId cannot be changed
+        && request.resource.data.userId == resource.data.userId;
+      
+      // Only admins can delete financial data
+      allow delete: if isAdmin();
+      
+      // ============================================================
+      // Financial Data Subcollections
+      // ============================================================
+      
+      // Transactions subcollection
+      match /transactions/{transactionId} {
+        allow read: if isAuthenticated()
+          && (isOwner(get(/databases/$(database)/documents/financial_data/$(financialDocId)).data.userId) 
+              || isAdmin() 
+              || hasRole('financial_analyst'));
+        
+        allow create: if isAuthenticated()
+          && isOwner(get(/databases/$(database)/documents/financial_data/$(financialDocId)).data.userId)
+          && request.resource.data.keys().hasAll(['accountId', 'amount', 'date', 'status'])
+          && request.resource.data.accountId is string
+          && request.resource.data.amount is number
+          && request.resource.data.date is timestamp
+          && request.resource.data.status in ['pending', 'posted', 'cancelled', 'failed'];
+        
+        allow update: if isAuthenticated()
+          && (isOwner(get(/databases/$(database)/documents/financial_data/$(financialDocId)).data.userId) || isAdmin())
+          && request.resource.data.accountId == resource.data.accountId;
+        
+        allow delete: if isAdmin();
+      }
+      
+      // Budgets subcollection
+      match /budgets/{budgetId} {
+        allow read: if isAuthenticated()
+          && (isOwner(get(/databases/$(database)/documents/financial_data/$(financialDocId)).data.userId) || isAdmin());
+        
+        allow create, update, delete: if isAuthenticated()
+          && isOwner(get(/databases/$(database)/documents/financial_data/$(financialDocId)).data.userId)
+          || isAdmin();
+      }
+    }
+    
+    // ============================================================
+    // Health Data Collection
+    // ============================================================
+    
+    match /health_data/{healthDocId} {
+      // Allow read only if user owns the data or is admin
+      allow read: if isAuthenticated()
+        && (isOwner(resource.data.userId) || isAdmin() || hasRole('health_analyst'));
+      
+      // Allow create with validation
+      allow create: if isAuthenticated()
+        && isOwner(request.resource.data.userId)
+        && request.resource.data.keys().hasAll(['userId', 'createdAt', 'updatedAt'])
+        && request.resource.data.userId is string
+        && request.resource.data.createdAt is timestamp
+        && request.resource.data.updatedAt is timestamp;
+      
+      // Allow update only by owner or admin
+      allow update: if isAuthenticated()
+        && (isOwner(resource.data.userId) || isAdmin())
+        && request.resource.data.updatedAt is timestamp
+        && request.resource.data.userId == resource.data.userId;
+      
+      // Only admins can delete health data
+      allow delete: if isAdmin();
+      
+      // ============================================================
+      // Health Data Subcollections
+      // ============================================================
+      
+      // Activities subcollection
+      match /activities/{activityId} {
+        allow read: if isAuthenticated()
+          && (isOwner(get(/databases/$(database)/documents/health_data/$(healthDocId)).data.userId) || isAdmin());
+        
+        allow create, update, delete: if isAuthenticated()
+          && isOwner(get(/databases/$(database)/documents/health_data/$(healthDocId)).data.userId)
+          || isAdmin();
+      }
+      
+      // Meals subcollection
+      match /meals/{mealId} {
+        allow read: if isAuthenticated()
+          && (isOwner(get(/databases/$(database)/documents/health_data/$(healthDocId)).data.userId) || isAdmin());
+        
+        allow create, update, delete: if isAuthenticated()
+          && isOwner(get(/databases/$(database)/documents/health_data/$(healthDocId)).data.userId)
+          || isAdmin();
+      }
+      
+      // Metrics subcollection
+      match /metrics/{metricId} {
+        allow read: if isAuthenticated()
+          && (isOwner(get(/databases/$(database)/documents/health_data/$(healthDocId)).data.userId) || isAdmin());
+        
+        allow create, update, delete: if isAuthenticated()
+          && isOwner(get(/databases/$(database)/documents/health_data/$(healthDocId)).data.userId)
+          || isAdmin();
+      }
+    }
+    
+    // ============================================================
+    // System Data Collection
+    // ============================================================
+    
+    match /system_data/{systemDocId} {
+      // System data is generally read-only for regular users
+      // Only admins and specific service roles can write
+      
+      // Users can only read their own system data (logs, analytics)
+      allow read: if isAuthenticated()
+        && (isAdmin() 
+            || hasRole('monitoring_operator')
+            || (resource.data.userId != null && isOwner(resource.data.userId)));
+      
+      // Only services and admins can create system data
+      allow create: if isAuthenticated()
+        && (isAdmin() 
+            || hasRole('system_service')
+            || hasRole('monitoring_operator'));
+      
+      // Only admins can update system data
+      allow update: if isAdmin();
+      
+      // Only admins can delete system data
+      allow delete: if isAdmin();
+      
+      // ============================================================
+      // System Data Subcollections
+      // ============================================================
+      
+      // Logs subcollection
+      match /logs/{logId} {
+        allow read: if isAdmin() || hasRole('monitoring_operator');
+        allow create: if isAuthenticated() 
+          && (isAdmin() || hasRole('system_service') || hasRole('monitoring_operator'));
+        allow update, delete: if isAdmin();
+      }
+      
+      // Analytics subcollection
+      match /analytics/{analyticsId} {
+        allow read: if isAdmin() || hasRole('analytics_service');
+        allow create: if isAuthenticated()
+          && (isAdmin() || hasRole('analytics_service') || hasRole('system_service'));
+        allow update, delete: if isAdmin();
+      }
+      
+      // Errors subcollection
+      match /errors/{errorId} {
+        allow read: if isAdmin() || hasRole('monitoring_operator');
+        allow create: if isAuthenticated()
+          && (isAdmin() || hasRole('system_service') || hasRole('monitoring_operator'));
+        allow update, delete: if isAdmin();
+      }
+    }
+    
+    // ============================================================
+    // Bot Sessions Collection (for Telegram bot)
+    // ============================================================
+    
+    match /bot_sessions/{sessionId} {
+      allow read: if isAuthenticated() && isOwner(resource.data.userId);
+      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
+      allow update: if isAuthenticated() && isOwner(resource.data.userId);
+      allow delete: if isAuthenticated() && isOwner(resource.data.userId) || isAdmin();
+    }
+    
+    // ============================================================
+    // Messages Collection (for Telegram bot)
+    // ============================================================
+    
+    match /messages/{messageId} {
+      allow read: if isAuthenticated() && isOwner(resource.data.userId);
+      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
+      allow update: if false; // Messages are immutable
+      allow delete: if isAdmin();
+    }
+    
+    // ============================================================
+    // Commands Collection (for Telegram bot)
+    // ============================================================
+    
+    match /commands/{commandId} {
+      allow read: if isAuthenticated() && isOwner(resource.data.userId);
+      allow create: if isAuthenticated() && isOwner(request.resource.data.userId);
+      allow update: if false; // Commands are immutable
+      allow delete: if isAdmin();
+    }
+    
+    // ============================================================
+    // Default Deny Rule
+    // ============================================================
+    
+    // Deny all other collections not explicitly defined above
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

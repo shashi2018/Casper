@@ -1,0 +1,31 @@
+# Casper AI Personal Assistant - GCP Project Setup
+# Terraform .gitignore
+
+# Local .terraform directories
+.terraform/
+
+# .tfstate files
+*.tfstate
+*.tfstate.*
+*.tfstate.backup
+
+# Crash log files
+crash.log
+crash.log.*
+
+# Exclude all .tfvars files, which are likely to contain sensitive data
+*.tfvars
+!terraform.tfvars.example
+
+# Ignore CLI configuration files
+.terraformrc
+terraform.rc
+
+# Ignore override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Ignore plan files
+*.plan

@@ -1,0 +1,102 @@
+# Casper Networking Module - Example terraform.tfvars
+# Example configuration for the networking module
+
+# -----------------------------------------------------------------------
+# Basic Configuration
+# -----------------------------------------------------------------------
+
+project_id   = "casper-ai-assistant"
+environment  = "dev"
+network_name = "casper-vpc"
+
+# -----------------------------------------------------------------------
+# Region Configuration
+# -----------------------------------------------------------------------
+
+primary_region    = "us-central1"
+secondary_regions = ["us-east1", "europe-west1"]
+
+# -----------------------------------------------------------------------
+# Subnet CIDR Blocks
+# -----------------------------------------------------------------------
+
+subnet_cidr_blocks = {
+  us-central1 = {
+    services = "10.0.1.0/24"
+    data     = "10.0.2.0/24"
+  }
+  us-east1 = {
+    services = "10.1.1.0/24"
+    data     = "10.1.2.0/24"
+  }
+  europe-west1 = {
+    services = "10.2.1.0/24"
+    data     = "10.2.2.0/24"
+  }
+}
+
+# -----------------------------------------------------------------------
+# VPC Configuration
+# -----------------------------------------------------------------------
+
+vpc_cidr = "10.0.0.0/16"
+mtu      = 1460
+
+# -----------------------------------------------------------------------
+# Private Google Access
+# -----------------------------------------------------------------------
+
+enable_private_google_access    = true
+enable_private_service_connect  = true
+
+# -----------------------------------------------------------------------
+# Firewall Configuration
+# -----------------------------------------------------------------------
+
+enable_deny_all_default    = true
+allow_internal_traffic     = true
+internal_traffic_protocols = ["tcp", "udp", "icmp"]
+
+# IAP Access
+enable_iap_access  = true
+iap_source_ranges  = ["35.235.240.0/20"]
+iap_ports          = ["22", "3389", "8080"]
+
+# Health Checks
+enable_health_check_rules    = true
+health_check_source_ranges   = ["35.191.0.0/16", "130.211.0.0/22"]
+health_check_ports           = ["80", "443", "8080"]
+
+# -----------------------------------------------------------------------
+# Cloud NAT Configuration
+# -----------------------------------------------------------------------
+
+enable_cloud_nat       = true
+nat_ip_allocate_option = "AUTO_ONLY"
+nat_log_enabled        = true
+nat_log_filter         = "ALL"
+nat_min_ports_per_vm   = 2048
+nat_max_ports_per_vm   = 65536
+nat_regions            = ["us-central1", "us-east1", "europe-west1"]
+
+# -----------------------------------------------------------------------
+# Network Security Policies
+# -----------------------------------------------------------------------
+
+enable_network_security_policies = true
+enable_flow_logs                 = true
+flow_logs_sampling               = 0.5
+flow_logs_aggregation_interval   = "INTERVAL_5_SEC"
+flow_logs_flow_sampling          = 0.5
+flow_logs_metadata               = "INCLUDE_ALL_METADATA"
+
+# -----------------------------------------------------------------------
+# Common Labels
+# -----------------------------------------------------------------------
+
+common_labels = {
+  project     = "casper"
+  environment = "dev"
+  managed-by  = "terraform"
+  application = "ai-assistant"
+}

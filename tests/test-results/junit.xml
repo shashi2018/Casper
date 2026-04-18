@@ -1,0 +1,2245 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<testsuites name="jest tests" tests="26" failures="7" errors="0" time="1.776">
+  <testsuite name="terraform\terraform-validation.test.ts" errors="0" failures="7" skipped="0" timestamp="2026-04-14T02:49:58" time="1.313" tests="26">
+    <testcase classname="Terraform Validation › Module Structure" name="should have KMS module directory" time="0.005">
+    </testcase>
+    <testcase classname="Terraform Validation › Module Structure" name="should have Secrets module directory" time="0.001">
+    </testcase>
+    <testcase classname="Terraform Validation › Module Structure" name="should have IAM module directory" time="0.001">
+    </testcase>
+    <testcase classname="Terraform Validation › KMS Module Configuration" name="should define key rings for all data classifications" time="0.001">
+    </testcase>
+    <testcase classname="Terraform Validation › KMS Module Configuration" name="should configure automatic key rotation" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › KMS Module Configuration" name="should define crypto keys for each key ring" time="0.002">
+      <failure>Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: &quot;user-pii-key&quot;
+Received string:    &quot;# Casper KMS Module - Main Resources·
+# Cloud KMS infrastructure for enterprise-grade encryption···
+# -----------------------------------------------------------------------·
+# Locals·
+# -----------------------------------------------------------------------···
+locals {·
+  # Resource naming helper·
+  name = var.name_suffix != \&quot;\&quot; ? \&quot;${var.name_prefix}-${var.name_suffix}\&quot; : var.name_prefix···
+  # Default key ring configurations (used when var.default_key_rings is empty)·
+  default_key_rings_internal = {·
+    user-data = {·
+      name        = \&quot;user-data-keyring\&quot;·
+      description = \&quot;Key ring for user personal information encryption\&quot;·
+      location    = var.kms_location·
+      labels = {·
+        data-classification = \&quot;personal\&quot;·
+        compliance          = \&quot;gdpr,ccpa\&quot;·
+      }·
+    }·
+    financial-data = {·
+      name        = \&quot;financial-data-keyring\&quot;·
+      description = \&quot;Key ring for payment and financial data encryption\&quot;·
+      location    = var.kms_location·
+      labels = {·
+        data-classification = \&quot;financial\&quot;·
+        compliance          = \&quot;pci-dss,sox\&quot;·
+      }·
+    }·
+    api-keys = {·
+      name        = \&quot;api-keys-keyring\&quot;·
+      description = \&quot;Key ring for API keys and service credentials encryption\&quot;·
+      location    = var.kms_location·
+      labels = {·
+        data-classification = \&quot;credentials\&quot;·
+        compliance          = \&quot;soc2\&quot;·
+      }·
+    }·
+  }···
+  # Combined key ring configuration - use defaults if var.default_key_rings is empty·
+  all_key_rings = merge(·
+    length(var.default_key_rings) &gt; 0 ? var.default_key_rings : local.default_key_rings_internal,·
+    var.custom_key_rings·
+  )···
+  # Flatten key configurations for iteration·
+  all_keys = flatten([·
+    for keyring_key, keyring in local.all_key_rings : [·
+      for key_key, key_config in lookup(var.crypto_keys, keyring_key, {}) : {·
+        keyring_key  = keyring_key·
+        keyring_name = keyring.name·
+        key_key      = key_key·
+        key_config   = key_config·
+      }·
+    ]·
+  ])·
+}···
+# -----------------------------------------------------------------------·
+# KMS Key Rings·
+# -----------------------------------------------------------------------···
+# Create key rings for different data classifications·
+resource \&quot;google_kms_key_ring\&quot; \&quot;key_rings\&quot; {·
+  for_each = local.all_key_rings···
+  project  = var.project_id·
+  name     = \&quot;${local.name}-${each.value.name}\&quot;·
+  location = each.value.location···
+  labels = merge(var.common_labels, each.value.labels)·
+}···
+# -----------------------------------------------------------------------·
+# Crypto Keys with Automatic Rotation·
+# -----------------------------------------------------------------------···
+# Create crypto keys for each key ring·
+resource \&quot;google_kms_crypto_key\&quot; \&quot;crypto_keys\&quot; {·
+  for_each = {·
+    for key in local.all_keys : \&quot;${key.keyring_key}-${key.key_key}\&quot; =&gt; key·
+  }···
+  name            = \&quot;${local.name}-${each.value.key_key}\&quot;·
+  key_ring        = google_kms_key_ring.key_rings[each.value.keyring_key].id·
+  purpose         = each.value.key_config.purpose·
+  protection_level = each.value.key_config.protection_level···
+  # Automatic key rotation·
+  rotation_period = each.value.key_config.rotation_period·
+  destroy_scheduled_duration = each.value.key_config.destroy_scheduled_duration···
+  # Key version template for new versions·
+  dynamic \&quot;version_template\&quot; {·
+    for_each = each.value.key_config.algorithm != null ? [1] : []·
+    content {·
+      algorithm        = each.value.key_config.algorithm·
+      protection_level = each.value.key_config.protection_level·
+    }·
+  }···
+  labels = merge(var.common_labels, {·
+    key-purpose    = each.value.key_config.purpose·
+    data-classification = lookup(local.all_key_rings[each.value.keyring_key].labels, \&quot;data-classification\&quot;, \&quot;general\&quot;)·
+    managed-by     = \&quot;terraform\&quot;·
+  })···
+  lifecycle {·
+    prevent_destroy = true·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Key Version Management·
+# -----------------------------------------------------------------------···
+# Import job for key material (optional - for BYOK scenarios)·
+resource \&quot;google_kms_import_job\&quot; \&quot;import_jobs\&quot; {·
+  for_each = var.import_jobs···
+  key_ring   = google_kms_key_ring.key_rings[each.value.keyring].id·
+  import_job_id = \&quot;${local.name}-${each.key}\&quot;·
+  import_method = each.value.import_method···
+  # Import job expires after the specified duration·
+  expire_time = timeadd(timestamp(), each.value.expiration_duration)···
+  labels = merge(var.common_labels, {·
+    managed-by = \&quot;terraform\&quot;·
+  })·
+}···
+# -----------------------------------------------------------------------·
+# IAM Bindings for Key Access·
+# -----------------------------------------------------------------------···
+# Key ring level IAM bindings·
+resource \&quot;google_kms_key_ring_iam_member\&quot; \&quot;key_ring_viewers\&quot; {·
+  for_each = var.key_ring_viewers···
+  key_ring_id = google_kms_key_ring.key_rings[each.value.keyring].id·
+  role        = \&quot;roles/cloudkms.viewer\&quot;·
+  member      = each.value.member···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_title != null ? [1] : []·
+    content {·
+      title      = each.value.condition_title·
+      expression = each.value.condition_expression·
+    }·
+  }·
+}···
+# Crypto key level IAM bindings for encrypt/decrypt·
+resource \&quot;google_kms_crypto_key_iam_member\&quot; \&quot;crypto_key_encryptors\&quot; {·
+  for_each = var.crypto_key_encryptors···
+  crypto_key_id = google_kms_crypto_key.crypto_keys[\&quot;${each.value.keyring}-${each.value.key}\&quot;].id·
+  role          = \&quot;roles/cloudkms.cryptoKeyEncrypter\&quot;·
+  member        = each.value.member···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_title != null ? [1] : []·
+    content {·
+      title      = each.value.condition_title·
+      expression = each.value.condition_expression·
+    }·
+  }·
+}···
+# Crypto key level IAM bindings for decrypt·
+resource \&quot;google_kms_crypto_key_iam_member\&quot; \&quot;crypto_key_decrypters\&quot; {·
+  for_each = var.crypto_key_decrypters···
+  crypto_key_id = google_kms_crypto_key.crypto_keys[\&quot;${each.value.keyring}-${each.value.key}\&quot;].id·
+  role          = \&quot;roles/cloudkms.cryptoKeyDecrypter\&quot;·
+  member        = each.value.member···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_title != null ? [1] : []·
+    content {·
+      title      = each.value.condition_title·
+      expression = each.value.condition_expression·
+    }·
+  }·
+}···
+# Crypto key level IAM bindings for admin·
+resource \&quot;google_kms_crypto_key_iam_member\&quot; \&quot;crypto_key_admins\&quot; {·
+  for_each = var.crypto_key_admins···
+  crypto_key_id = google_kms_crypto_key.crypto_keys[\&quot;${each.value.keyring}-${each.value.key}\&quot;].id·
+  role          = \&quot;roles/cloudkms.admin\&quot;·
+  member        = each.value.member···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_title != null ? [1] : []·
+    content {·
+      title      = each.value.condition_title·
+      expression = each.value.condition_expression·
+    }·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Key Access Logging·
+# -----------------------------------------------------------------------···
+# Log sink for KMS audit logs·
+resource \&quot;google_logging_project_sink\&quot; \&quot;kms_audit_sink\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}-kms-audit-sink\&quot;···
+  destination            = var.audit_log_sink_destination != \&quot;\&quot; ? var.audit_log_sink_destination : \&quot;pubsub.googleapis.com/${var.audit_pubsub_topic}\&quot;·
+  filter                 = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot;\&quot;·
+  unique_writer_identity = true·
+}···
+# Grant log writer permissions to the sink·
+resource \&quot;google_project_iam_member\&quot; \&quot;kms_audit_sink_writer\&quot; {·
+  count   = var.enable_audit_logging &amp;&amp; var.audit_log_sink_destination == \&quot;\&quot; ? 1 : 0·
+  project = var.project_id·
+  role    = \&quot;roles/pubsub.publisher\&quot;·
+  member  = google_logging_project_sink.kms_audit_sink[0].writer_identity·
+}···
+# -----------------------------------------------------------------------·
+# Security Monitoring - Log-based Metrics·
+# -----------------------------------------------------------------------···
+# Log-based metric for key creation·
+resource \&quot;google_logging_metric\&quot; \&quot;key_creation\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/kms/key_creation\&quot;·
+  filter  = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot; protoPayload.methodName=\\\&quot;CreateCryptoKey\\\&quot;\&quot;···
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;key_ring\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The key ring where the key was created\&quot;·
+    }·
+  }···
+  label_extractors = {·
+    \&quot;key_ring\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;keyRings/([^/]+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for key rotation·
+resource \&quot;google_logging_metric\&quot; \&quot;key_rotation\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/kms/key_rotation\&quot;·
+  filter  = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot; protoPayload.methodName=\\\&quot;RotateCryptoKeyVersion\\\&quot;\&quot;···
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;crypto_key\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The crypto key that was rotated\&quot;·
+    }·
+  }···
+  label_extractors = {·
+    \&quot;crypto_key\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;cryptoKeys/([^/]+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for key destruction·
+resource \&quot;google_logging_metric\&quot; \&quot;key_destruction\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/kms/key_destruction\&quot;·
+  filter  = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot; protoPayload.methodName=\\\&quot;DestroyCryptoKeyVersion\\\&quot;\&quot;···
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;crypto_key\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The crypto key version that was destroyed\&quot;·
+    }·
+  }···
+  label_extractors = {·
+    \&quot;crypto_key\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;cryptoKeys/([^/]+)/cryptoKeyVersions/([^/]+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for encryption operations·
+resource \&quot;google_logging_metric\&quot; \&quot;encryption_operations\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/kms/encryption_operations\&quot;·
+  filter  = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot; (protoPayload.methodName=\\\&quot;Encrypt\\\&quot; OR protoPayload.methodName=\\\&quot;Decrypt\\\&quot;)\&quot;···
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;operation\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The type of operation (Encrypt or Decrypt)\&quot;·
+    }·
+    labels {·
+      key         = \&quot;crypto_key\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The crypto key used in the operation\&quot;·
+    }·
+  }···
+  label_extractors = {·
+    \&quot;operation\&quot;  = \&quot;REGEXP_EXTRACT(protoPayload.methodName, \\\&quot;(Encrypt|Decrypt)\\\&quot;)\&quot;·
+    \&quot;crypto_key\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;cryptoKeys/([^/]+)\\\&quot;)\&quot;·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Envelope Encryption Configuration·
+# -----------------------------------------------------------------------···
+# Data Encryption Key (DEK) configuration·
+# Note: DEKs are typically generated at runtime by the application·
+# This section provides the infrastructure for envelope encryption patterns···
+# Key ring for DEK wrapping keys (KEK - Key Encryption Keys)·
+resource \&quot;google_kms_key_ring\&quot; \&quot;dek_keyring\&quot; {·
+  count = var.enable_envelope_encryption ? 1 : 0···
+  project  = var.project_id·
+  name     = \&quot;${local.name}-dek-keyring\&quot;·
+  location = var.kms_location···
+  labels = merge(var.common_labels, {·
+    purpose = \&quot;envelope-encryption\&quot;·
+  })·
+}···
+# KEK for wrapping DEKs·
+resource \&quot;google_kms_crypto_key\&quot; \&quot;dek_kek\&quot; {·
+  count = var.enable_envelope_encryption ? 1 : 0···
+  name            = \&quot;${local.name}-dek-kek\&quot;·
+  key_ring        = google_kms_key_ring.dek_keyring[0].id·
+  purpose         = \&quot;ENCRYPT_DECRYPT\&quot;·
+  protection_level = \&quot;SOFTWARE\&quot;···
+  rotation_period = var.dek_rotation_period·
+  destroy_scheduled_duration = var.key_destroy_scheduled_duration···
+  version_template {·
+    algorithm        = \&quot;GOOGLE_SYMMETRIC_ENCRYPTION\&quot;·
+    protection_level = \&quot;SOFTWARE\&quot;·
+  }···
+  labels = merge(var.common_labels, {·
+    purpose = \&quot;dek-kek\&quot;·
+  })···
+  lifecycle {·
+    prevent_destroy = true·
+  }·
+}···
+# IAM for DEK operations - service accounts that can wrap/unwrap DEKs·
+resource \&quot;google_kms_crypto_key_iam_member\&quot; \&quot;dek_kek_users\&quot; {·
+  for_each = var.enable_envelope_encryption ? toset(var.dek_authorized_services) : toset([])···
+  crypto_key_id = google_kms_crypto_key.dek_kek[0].id·
+  role          = \&quot;roles/cloudkms.cryptoKeyEncrypterDecrypter\&quot;·
+  member        = each.value·
+}·
+&quot;
+    at Object.&lt;anonymous&gt; (C:\Users\shash\Documents\Casper\tests\terraform\terraform-validation.test.ts:56:25)
+    at Promise.then.completed (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:298:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:231:10)
+    at _callCircusTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:316:40)
+    at _runTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:252:3)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:126:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at run (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:71:3)
+    at runAndTransformResultsToJestFormat (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapterInit.js:122:21)
+    at jestAdapter (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapter.js:79:19)
+    at runTestInternal (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:367:16)
+    at runTest (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:444:34)</failure>
+    </testcase>
+    <testcase classname="Terraform Validation › KMS Module Configuration" name="should set proper key purpose" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › KMS Module Configuration" name="should use symmetric encryption" time="0.001">
+      <failure>Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: &quot;google_symmetric_encryption&quot;
+Received string:    &quot;# Casper KMS Module - Main Resources·
+# Cloud KMS infrastructure for enterprise-grade encryption···
+# -----------------------------------------------------------------------·
+# Locals·
+# -----------------------------------------------------------------------···
+locals {·
+  # Resource naming helper·
+  name = var.name_suffix != \&quot;\&quot; ? \&quot;${var.name_prefix}-${var.name_suffix}\&quot; : var.name_prefix···
+  # Default key ring configurations (used when var.default_key_rings is empty)·
+  default_key_rings_internal = {·
+    user-data = {·
+      name        = \&quot;user-data-keyring\&quot;·
+      description = \&quot;Key ring for user personal information encryption\&quot;·
+      location    = var.kms_location·
+      labels = {·
+        data-classification = \&quot;personal\&quot;·
+        compliance          = \&quot;gdpr,ccpa\&quot;·
+      }·
+    }·
+    financial-data = {·
+      name        = \&quot;financial-data-keyring\&quot;·
+      description = \&quot;Key ring for payment and financial data encryption\&quot;·
+      location    = var.kms_location·
+      labels = {·
+        data-classification = \&quot;financial\&quot;·
+        compliance          = \&quot;pci-dss,sox\&quot;·
+      }·
+    }·
+    api-keys = {·
+      name        = \&quot;api-keys-keyring\&quot;·
+      description = \&quot;Key ring for API keys and service credentials encryption\&quot;·
+      location    = var.kms_location·
+      labels = {·
+        data-classification = \&quot;credentials\&quot;·
+        compliance          = \&quot;soc2\&quot;·
+      }·
+    }·
+  }···
+  # Combined key ring configuration - use defaults if var.default_key_rings is empty·
+  all_key_rings = merge(·
+    length(var.default_key_rings) &gt; 0 ? var.default_key_rings : local.default_key_rings_internal,·
+    var.custom_key_rings·
+  )···
+  # Flatten key configurations for iteration·
+  all_keys = flatten([·
+    for keyring_key, keyring in local.all_key_rings : [·
+      for key_key, key_config in lookup(var.crypto_keys, keyring_key, {}) : {·
+        keyring_key  = keyring_key·
+        keyring_name = keyring.name·
+        key_key      = key_key·
+        key_config   = key_config·
+      }·
+    ]·
+  ])·
+}···
+# -----------------------------------------------------------------------·
+# KMS Key Rings·
+# -----------------------------------------------------------------------···
+# Create key rings for different data classifications·
+resource \&quot;google_kms_key_ring\&quot; \&quot;key_rings\&quot; {·
+  for_each = local.all_key_rings···
+  project  = var.project_id·
+  name     = \&quot;${local.name}-${each.value.name}\&quot;·
+  location = each.value.location···
+  labels = merge(var.common_labels, each.value.labels)·
+}···
+# -----------------------------------------------------------------------·
+# Crypto Keys with Automatic Rotation·
+# -----------------------------------------------------------------------···
+# Create crypto keys for each key ring·
+resource \&quot;google_kms_crypto_key\&quot; \&quot;crypto_keys\&quot; {·
+  for_each = {·
+    for key in local.all_keys : \&quot;${key.keyring_key}-${key.key_key}\&quot; =&gt; key·
+  }···
+  name            = \&quot;${local.name}-${each.value.key_key}\&quot;·
+  key_ring        = google_kms_key_ring.key_rings[each.value.keyring_key].id·
+  purpose         = each.value.key_config.purpose·
+  protection_level = each.value.key_config.protection_level···
+  # Automatic key rotation·
+  rotation_period = each.value.key_config.rotation_period·
+  destroy_scheduled_duration = each.value.key_config.destroy_scheduled_duration···
+  # Key version template for new versions·
+  dynamic \&quot;version_template\&quot; {·
+    for_each = each.value.key_config.algorithm != null ? [1] : []·
+    content {·
+      algorithm        = each.value.key_config.algorithm·
+      protection_level = each.value.key_config.protection_level·
+    }·
+  }···
+  labels = merge(var.common_labels, {·
+    key-purpose    = each.value.key_config.purpose·
+    data-classification = lookup(local.all_key_rings[each.value.keyring_key].labels, \&quot;data-classification\&quot;, \&quot;general\&quot;)·
+    managed-by     = \&quot;terraform\&quot;·
+  })···
+  lifecycle {·
+    prevent_destroy = true·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Key Version Management·
+# -----------------------------------------------------------------------···
+# Import job for key material (optional - for BYOK scenarios)·
+resource \&quot;google_kms_import_job\&quot; \&quot;import_jobs\&quot; {·
+  for_each = var.import_jobs···
+  key_ring   = google_kms_key_ring.key_rings[each.value.keyring].id·
+  import_job_id = \&quot;${local.name}-${each.key}\&quot;·
+  import_method = each.value.import_method···
+  # Import job expires after the specified duration·
+  expire_time = timeadd(timestamp(), each.value.expiration_duration)···
+  labels = merge(var.common_labels, {·
+    managed-by = \&quot;terraform\&quot;·
+  })·
+}···
+# -----------------------------------------------------------------------·
+# IAM Bindings for Key Access·
+# -----------------------------------------------------------------------···
+# Key ring level IAM bindings·
+resource \&quot;google_kms_key_ring_iam_member\&quot; \&quot;key_ring_viewers\&quot; {·
+  for_each = var.key_ring_viewers···
+  key_ring_id = google_kms_key_ring.key_rings[each.value.keyring].id·
+  role        = \&quot;roles/cloudkms.viewer\&quot;·
+  member      = each.value.member···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_title != null ? [1] : []·
+    content {·
+      title      = each.value.condition_title·
+      expression = each.value.condition_expression·
+    }·
+  }·
+}···
+# Crypto key level IAM bindings for encrypt/decrypt·
+resource \&quot;google_kms_crypto_key_iam_member\&quot; \&quot;crypto_key_encryptors\&quot; {·
+  for_each = var.crypto_key_encryptors···
+  crypto_key_id = google_kms_crypto_key.crypto_keys[\&quot;${each.value.keyring}-${each.value.key}\&quot;].id·
+  role          = \&quot;roles/cloudkms.cryptoKeyEncrypter\&quot;·
+  member        = each.value.member···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_title != null ? [1] : []·
+    content {·
+      title      = each.value.condition_title·
+      expression = each.value.condition_expression·
+    }·
+  }·
+}···
+# Crypto key level IAM bindings for decrypt·
+resource \&quot;google_kms_crypto_key_iam_member\&quot; \&quot;crypto_key_decrypters\&quot; {·
+  for_each = var.crypto_key_decrypters···
+  crypto_key_id = google_kms_crypto_key.crypto_keys[\&quot;${each.value.keyring}-${each.value.key}\&quot;].id·
+  role          = \&quot;roles/cloudkms.cryptoKeyDecrypter\&quot;·
+  member        = each.value.member···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_title != null ? [1] : []·
+    content {·
+      title      = each.value.condition_title·
+      expression = each.value.condition_expression·
+    }·
+  }·
+}···
+# Crypto key level IAM bindings for admin·
+resource \&quot;google_kms_crypto_key_iam_member\&quot; \&quot;crypto_key_admins\&quot; {·
+  for_each = var.crypto_key_admins···
+  crypto_key_id = google_kms_crypto_key.crypto_keys[\&quot;${each.value.keyring}-${each.value.key}\&quot;].id·
+  role          = \&quot;roles/cloudkms.admin\&quot;·
+  member        = each.value.member···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_title != null ? [1] : []·
+    content {·
+      title      = each.value.condition_title·
+      expression = each.value.condition_expression·
+    }·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Key Access Logging·
+# -----------------------------------------------------------------------···
+# Log sink for KMS audit logs·
+resource \&quot;google_logging_project_sink\&quot; \&quot;kms_audit_sink\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}-kms-audit-sink\&quot;···
+  destination            = var.audit_log_sink_destination != \&quot;\&quot; ? var.audit_log_sink_destination : \&quot;pubsub.googleapis.com/${var.audit_pubsub_topic}\&quot;·
+  filter                 = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot;\&quot;·
+  unique_writer_identity = true·
+}···
+# Grant log writer permissions to the sink·
+resource \&quot;google_project_iam_member\&quot; \&quot;kms_audit_sink_writer\&quot; {·
+  count   = var.enable_audit_logging &amp;&amp; var.audit_log_sink_destination == \&quot;\&quot; ? 1 : 0·
+  project = var.project_id·
+  role    = \&quot;roles/pubsub.publisher\&quot;·
+  member  = google_logging_project_sink.kms_audit_sink[0].writer_identity·
+}···
+# -----------------------------------------------------------------------·
+# Security Monitoring - Log-based Metrics·
+# -----------------------------------------------------------------------···
+# Log-based metric for key creation·
+resource \&quot;google_logging_metric\&quot; \&quot;key_creation\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/kms/key_creation\&quot;·
+  filter  = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot; protoPayload.methodName=\\\&quot;CreateCryptoKey\\\&quot;\&quot;···
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;key_ring\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The key ring where the key was created\&quot;·
+    }·
+  }···
+  label_extractors = {·
+    \&quot;key_ring\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;keyRings/([^/]+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for key rotation·
+resource \&quot;google_logging_metric\&quot; \&quot;key_rotation\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/kms/key_rotation\&quot;·
+  filter  = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot; protoPayload.methodName=\\\&quot;RotateCryptoKeyVersion\\\&quot;\&quot;···
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;crypto_key\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The crypto key that was rotated\&quot;·
+    }·
+  }···
+  label_extractors = {·
+    \&quot;crypto_key\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;cryptoKeys/([^/]+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for key destruction·
+resource \&quot;google_logging_metric\&quot; \&quot;key_destruction\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/kms/key_destruction\&quot;·
+  filter  = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot; protoPayload.methodName=\\\&quot;DestroyCryptoKeyVersion\\\&quot;\&quot;···
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;crypto_key\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The crypto key version that was destroyed\&quot;·
+    }·
+  }···
+  label_extractors = {·
+    \&quot;crypto_key\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;cryptoKeys/([^/]+)/cryptoKeyVersions/([^/]+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for encryption operations·
+resource \&quot;google_logging_metric\&quot; \&quot;encryption_operations\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/kms/encryption_operations\&quot;·
+  filter  = \&quot;protoPayload.serviceName=\\\&quot;cloudkms.googleapis.com\\\&quot; (protoPayload.methodName=\\\&quot;Encrypt\\\&quot; OR protoPayload.methodName=\\\&quot;Decrypt\\\&quot;)\&quot;···
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;operation\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The type of operation (Encrypt or Decrypt)\&quot;·
+    }·
+    labels {·
+      key         = \&quot;crypto_key\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The crypto key used in the operation\&quot;·
+    }·
+  }···
+  label_extractors = {·
+    \&quot;operation\&quot;  = \&quot;REGEXP_EXTRACT(protoPayload.methodName, \\\&quot;(Encrypt|Decrypt)\\\&quot;)\&quot;·
+    \&quot;crypto_key\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;cryptoKeys/([^/]+)\\\&quot;)\&quot;·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Envelope Encryption Configuration·
+# -----------------------------------------------------------------------···
+# Data Encryption Key (DEK) configuration·
+# Note: DEKs are typically generated at runtime by the application·
+# This section provides the infrastructure for envelope encryption patterns···
+# Key ring for DEK wrapping keys (KEK - Key Encryption Keys)·
+resource \&quot;google_kms_key_ring\&quot; \&quot;dek_keyring\&quot; {·
+  count = var.enable_envelope_encryption ? 1 : 0···
+  project  = var.project_id·
+  name     = \&quot;${local.name}-dek-keyring\&quot;·
+  location = var.kms_location···
+  labels = merge(var.common_labels, {·
+    purpose = \&quot;envelope-encryption\&quot;·
+  })·
+}···
+# KEK for wrapping DEKs·
+resource \&quot;google_kms_crypto_key\&quot; \&quot;dek_kek\&quot; {·
+  count = var.enable_envelope_encryption ? 1 : 0···
+  name            = \&quot;${local.name}-dek-kek\&quot;·
+  key_ring        = google_kms_key_ring.dek_keyring[0].id·
+  purpose         = \&quot;ENCRYPT_DECRYPT\&quot;·
+  protection_level = \&quot;SOFTWARE\&quot;···
+  rotation_period = var.dek_rotation_period·
+  destroy_scheduled_duration = var.key_destroy_scheduled_duration···
+  version_template {·
+    algorithm        = \&quot;GOOGLE_SYMMETRIC_ENCRYPTION\&quot;·
+    protection_level = \&quot;SOFTWARE\&quot;·
+  }···
+  labels = merge(var.common_labels, {·
+    purpose = \&quot;dek-kek\&quot;·
+  })···
+  lifecycle {·
+    prevent_destroy = true·
+  }·
+}···
+# IAM for DEK operations - service accounts that can wrap/unwrap DEKs·
+resource \&quot;google_kms_crypto_key_iam_member\&quot; \&quot;dek_kek_users\&quot; {·
+  for_each = var.enable_envelope_encryption ? toset(var.dek_authorized_services) : toset([])···
+  crypto_key_id = google_kms_crypto_key.dek_kek[0].id·
+  role          = \&quot;roles/cloudkms.cryptoKeyEncrypterDecrypter\&quot;·
+  member        = each.value·
+}·
+&quot;
+    at Object.&lt;anonymous&gt; (C:\Users\shash\Documents\Casper\tests\terraform\terraform-validation.test.ts:66:25)
+    at Promise.then.completed (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:298:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:231:10)
+    at _callCircusTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:316:40)
+    at _runTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:252:3)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:126:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at run (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:71:3)
+    at runAndTransformResultsToJestFormat (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapterInit.js:122:21)
+    at jestAdapter (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapter.js:79:19)
+    at runTestInternal (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:367:16)
+    at runTest (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:444:34)</failure>
+    </testcase>
+    <testcase classname="Terraform Validation › Secret Manager Module Configuration" name="should define secrets with proper naming" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › Secret Manager Module Configuration" name="should configure replication" time="0.001">
+    </testcase>
+    <testcase classname="Terraform Validation › Secret Manager Module Configuration" name="should support CMEK encryption" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › Secret Manager Module Configuration" name="should define secret versions" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › IAM Configuration" name="should define KMS access roles" time="0.003">
+      <failure>Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: &quot;roles/cloudkms.cryptoKeyEncrypterDecrypter&quot;
+Received string:    &quot;# Casper IAM Module - Main Resources·
+# Core IAM resources for the Casper project···
+# -----------------------------------------------------------------------·
+# Locals·
+# -----------------------------------------------------------------------···
+locals {·
+  # Combined service accounts from both legacy and microservice configurations·
+  all_service_accounts = merge(·
+    { for key, sa in var.service_accounts : key =&gt; {·
+      display_name = sa.display_name·
+      description  = sa.description·
+      disabled     = sa.disabled·
+      roles        = []·
+      custom_roles = []·
+    }},·
+    { for key, sa in var.microservice_accounts : key =&gt; {·
+      display_name = sa.display_name·
+      description  = sa.description·
+      disabled     = false·
+      roles        = sa.roles·
+      custom_roles = sa.custom_roles·
+    }}·
+  )···
+  # Resource naming helper·
+  name = var.name_suffix != \&quot;\&quot; ? \&quot;${var.name_prefix}-${var.name_suffix}\&quot; : var.name_prefix···
+  # Audit log filter·
+  audit_log_filter = compact(concat(·
+    [\&quot;protoPayload.methodName=\\\&quot;google.iam\\\&quot;\&quot;],·
+    [\&quot;protoPayload.methodName=\\\&quot;SetIamPolicy\\\&quot;\&quot;],·
+    [\&quot;protoPayload.methodName=\\\&quot;TestIamPermissions\\\&quot;\&quot;],·
+    [\&quot;protoPayload.methodName=\\\&quot;GetIamPolicy\\\&quot;\&quot;],·
+    [\&quot;resource.type=\\\&quot;service_account\\\&quot;\&quot;],·
+    var.audit_log_include_permissions·
+  ))·
+}···
+# -----------------------------------------------------------------------·
+# Custom IAM Roles·
+# -----------------------------------------------------------------------···
+# Custom role for data processing operations·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;data_processor\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperDataProcessor\&quot;·
+  title       = try(var.custom_roles[\&quot;data_processor\&quot;].title, \&quot;Casper Data Processor Role\&quot;)·
+  description = try(var.custom_roles[\&quot;data_processor\&quot;].description, \&quot;Custom role for data processing operations with minimal required permissions\&quot;)·
+  permissions = try(var.custom_roles[\&quot;data_processor\&quot;].permissions, [·
+    # \&quot;bigtable.tables.readRows\&quot;, # REMOVED - Bigtable not used·
+    # \&quot;bigtable.tables.mutateRows\&quot;, # REMOVED - Bigtable not used·
+    \&quot;datastore.entities.get\&quot;,·
+    \&quot;datastore.entities.list\&quot;,·
+    \&quot;datastore.entities.create\&quot;,·
+    \&quot;datastore.entities.update\&quot;,·
+    \&quot;datastore.entities.delete\&quot;,·
+    \&quot;storage.objects.get\&quot;,·
+    \&quot;storage.objects.list\&quot;,·
+    \&quot;storage.objects.create\&quot;,·
+    \&quot;storage.objects.delete\&quot;,·
+    \&quot;pubsub.topics.publish\&quot;,·
+    \&quot;pubsub.subscriptions.consume\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;data_processor\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Custom role for API gateway operations·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;api_gateway\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperApiGateway\&quot;·
+  title       = try(var.custom_roles[\&quot;api_gateway\&quot;].title, \&quot;Casper API Gateway Role\&quot;)·
+  description = try(var.custom_roles[\&quot;api_gateway\&quot;].description, \&quot;Custom role for API gateway operations\&quot;)·
+  permissions = try(var.custom_roles[\&quot;api_gateway\&quot;].permissions, [·
+    \&quot;apigee.environments.get\&quot;,·
+    \&quot;apigee.environments.list\&quot;,·
+    \&quot;apigee.deployments.get\&quot;,·
+    \&quot;apigee.deployments.list\&quot;,·
+    \&quot;apigee.apiproducts.get\&quot;,·
+    \&quot;apigee.apiproducts.list\&quot;,·
+    \&quot;apigee.developers.get\&quot;,·
+    \&quot;apigee.developers.list\&quot;,·
+    \&quot;servicemanagement.services.get\&quot;,·
+    \&quot;servicemanagement.services.list\&quot;,·
+    \&quot;serviceusage.services.get\&quot;,·
+    \&quot;serviceusage.services.list\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;api_gateway\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Custom role for ML/AI operations·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;ml_operator\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperMLOperator\&quot;·
+  title       = try(var.custom_roles[\&quot;ml_operator\&quot;].title, \&quot;Casper ML Operator Role\&quot;)·
+  description = try(var.custom_roles[\&quot;ml_operator\&quot;].description, \&quot;Custom role for ML/AI operations with minimal permissions\&quot;)·
+  permissions = try(var.custom_roles[\&quot;ml_operator\&quot;].permissions, [·
+    \&quot;aiplatform.models.get\&quot;,·
+    \&quot;aiplatform.models.list\&quot;,·
+    \&quot;aiplatform.models.predict\&quot;,·
+    \&quot;aiplatform.endpoints.get\&quot;,·
+    \&quot;aiplatform.endpoints.list\&quot;,·
+    \&quot;aiplatform.endpoints.predict\&quot;,·
+    \&quot;aiplatform.batchPredictionJobs.get\&quot;,·
+    \&quot;aiplatform.batchPredictionJobs.list\&quot;,·
+    \&quot;aiplatform.batchPredictionJobs.create\&quot;,·
+    \&quot;storage.objects.get\&quot;,·
+    \&quot;storage.objects.list\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;ml_operator\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Custom role for monitoring and observability·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;monitoring_operator\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperMonitoringOperator\&quot;·
+  title       = try(var.custom_roles[\&quot;monitoring_operator\&quot;].title, \&quot;Casper Monitoring Operator Role\&quot;)·
+  description = try(var.custom_roles[\&quot;monitoring_operator\&quot;].description, \&quot;Custom role for monitoring and observability operations\&quot;)·
+  permissions = try(var.custom_roles[\&quot;monitoring_operator\&quot;].permissions, [·
+    \&quot;monitoring.dashboards.get\&quot;,·
+    \&quot;monitoring.dashboards.list\&quot;,·
+    \&quot;monitoring.metricDescriptors.get\&quot;,·
+    \&quot;monitoring.metricDescriptors.list\&quot;,·
+    \&quot;monitoring.timeSeries.list\&quot;,·
+    \&quot;monitoring.alertPolicies.get\&quot;,·
+    \&quot;monitoring.alertPolicies.list\&quot;,·
+    \&quot;logging.logEntries.list\&quot;,·
+    \&quot;logging.logs.list\&quot;,·
+    \&quot;logging.logMetrics.get\&quot;,·
+    \&quot;logging.logMetrics.list\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;monitoring_operator\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Custom role for CI/CD operations·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;cicd_operator\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperCICDOperator\&quot;·
+  title       = try(var.custom_roles[\&quot;cicd_operator\&quot;].title, \&quot;Casper CI/CD Operator Role\&quot;)·
+  description = try(var.custom_roles[\&quot;cicd_operator\&quot;].description, \&quot;Custom role for CI/CD pipeline operations\&quot;)·
+  permissions = try(var.custom_roles[\&quot;cicd_operator\&quot;].permissions, [·
+    \&quot;cloudbuild.builds.create\&quot;,·
+    \&quot;cloudbuild.builds.get\&quot;,·
+    \&quot;cloudbuild.builds.list\&quot;,·
+    \&quot;cloudbuild.builds.update\&quot;,·
+    \&quot;artifactregistry.repositories.get\&quot;,·
+    \&quot;artifactregistry.repositories.list\&quot;,·
+    \&quot;artifactregistry.dockerimages.get\&quot;,·
+    \&quot;artifactregistry.dockerimages.list\&quot;,·
+    \&quot;artifactregistry.versions.get\&quot;,·
+    \&quot;artifactregistry.versions.list\&quot;,·
+    \&quot;storage.objects.get\&quot;,·
+    \&quot;storage.objects.list\&quot;,·
+    \&quot;storage.objects.create\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;cicd_operator\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Additional custom roles from variable input (excluding the built-in ones)·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;additional\&quot; {·
+  for_each = {·
+    for k, v in var.custom_roles : k =&gt; v·
+    if !contains([\&quot;data_processor\&quot;, \&quot;api_gateway\&quot;, \&quot;ml_operator\&quot;, \&quot;monitoring_operator\&quot;, \&quot;cicd_operator\&quot;], k)·
+  }·
+  project     = var.project_id·
+  role_id     = \&quot;casper${replace(title(replace(each.key, \&quot;_\&quot;, \&quot; \&quot;)), \&quot; \&quot;, \&quot;\&quot;)}\&quot;·
+  title       = each.value.title·
+  description = each.value.description·
+  permissions = each.value.permissions·
+  stage       = each.value.stage···
+  labels = var.common_labels·
+}···
+# -----------------------------------------------------------------------·
+# Service Accounts·
+# -----------------------------------------------------------------------···
+# Create service accounts for microservices·
+resource \&quot;google_service_account\&quot; \&quot;microservice\&quot; {·
+  for_each     = local.all_service_accounts·
+  project      = var.project_id·
+  account_id   = \&quot;${local.name}-${each.key}\&quot;·
+  display_name = each.value.display_name·
+  description  = each.value.description·
+  disabled     = each.value.disabled···
+  labels = merge(var.common_labels, {·
+    service-type = \&quot;microservice\&quot;·
+    service-name = each.key·
+  })·
+}···
+# -----------------------------------------------------------------------·
+# IAM Role Bindings for Service Accounts·
+# -----------------------------------------------------------------------···
+# Bind predefined roles to microservice accounts·
+resource \&quot;google_project_iam_member\&quot; \&quot;microservice_roles\&quot; {·
+  for_each = merge([·
+    for sa_key, sa in local.all_service_accounts : {·
+      for role in sa.roles : \&quot;${sa_key}-${role}\&quot; =&gt; {·
+        sa_key = sa_key·
+        role   = role·
+      }·
+    }·
+  ]...)···
+  project = var.project_id·
+  role    = each.value.role·
+  member  = \&quot;serviceAccount:${google_service_account.microservice[each.value.sa_key].email}\&quot;·
+}···
+# Bind custom roles to microservice accounts·
+resource \&quot;google_project_iam_member\&quot; \&quot;microservice_custom_roles\&quot; {·
+  for_each = merge([·
+    for sa_key, sa in local.all_service_accounts : {·
+      for custom_role in sa.custom_roles : \&quot;${sa_key}-${custom_role}\&quot; =&gt; {·
+        sa_key    = sa_key·
+        role_name = custom_role·
+      }·
+    }·
+  ]...)···
+  project = var.project_id·
+  role    = \&quot;projects/${var.project_id}/roles/${each.value.role_name}\&quot;·
+  member  = \&quot;serviceAccount:${google_service_account.microservice[each.value.sa_key].email}\&quot;·
+}···
+# Additional role bindings from variable·
+resource \&quot;google_project_iam_member\&quot; \&quot;additional_bindings\&quot; {·
+  for_each = var.role_bindings···
+  project = var.project_id·
+  role    = each.value.role·
+  member  = each.value.members[0]···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_name != null ? [1] : []·
+    content {·
+      title      = each.value.condition_name·
+      expression = each.value.condition_expr·
+    }·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Service Account Keys (Optional - for non-workload identity scenarios)·
+# -----------------------------------------------------------------------···
+resource \&quot;google_service_account_key\&quot; \&quot;microservice_keys\&quot; {·
+  for_each           = var.create_service_account_keys ? google_service_account.microservice : {}·
+  service_account_id = each.value.name·
+  public_key_type    = \&quot;TYPE_X509_PEM_FILE\&quot;···
+  labels = merge(var.common_labels, {·
+    managed-by   = \&quot;terraform\&quot;·
+    rotation-days = tostring(var.key_rotation_period_days)·
+  })·
+}···
+# -----------------------------------------------------------------------·
+# Key Rotation Configuration via Organization Policies·
+# -----------------------------------------------------------------------···
+# Organization policy to restrict service account key age·
+resource \&quot;google_project_organization_policy\&quot; \&quot;service_account_key_restriction\&quot; {·
+  count      = var.enable_key_rotation ? 1 : 0·
+  project    = var.project_id·
+  constraint = \&quot;iam.disableServiceAccountKeyCreation\&quot;···
+  boolean_policy {·
+    enforced = var.disable_service_account_key_creation·
+  }·
+}···
+# Organization policy to restrict allowed key types·
+resource \&quot;google_project_organization_policy\&quot; \&quot;allowed_key_types\&quot; {·
+  count      = var.enable_key_rotation &amp;&amp; length(var.allowed_service_account_key_types) &gt; 0 ? 1 : 0·
+  project    = var.project_id·
+  constraint = \&quot;iam.allowedServiceAccountKeyTypes\&quot;···
+  list_policy {·
+    allow {·
+      values = var.allowed_service_account_key_types·
+    }·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Audit Logging Configuration·
+# -----------------------------------------------------------------------···
+# Audit log sink for IAM operations·
+resource \&quot;google_project_iam_audit_config\&quot; \&quot;audit_config\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  service = \&quot;allServices\&quot;···
+  audit_log_config {·
+    log_type = \&quot;ADMIN_READ\&quot;·
+  }···
+  audit_log_config {·
+    log_type = \&quot;DATA_READ\&quot;·
+  }···
+  audit_log_config {·
+    log_type = \&quot;DATA_WRITE\&quot;·
+  }·
+}···
+# Pub/Sub topic for audit log exports·
+resource \&quot;google_pubsub_topic\&quot; \&quot;audit_logs\&quot; {·
+  count   = var.enable_audit_logging &amp;&amp; var.audit_log_sink_destination == \&quot;\&quot; ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}-audit-logs\&quot;···
+  labels = merge(var.common_labels, {·
+    log-type = \&quot;audit\&quot;·
+  })···
+  message_retention_duration = \&quot;604800s\&quot; # 7 days·
+}···
+# Log sink for IAM audit logs·
+resource \&quot;google_logging_project_sink\&quot; \&quot;iam_audit_sink\&quot; {·
+  count                  = var.enable_audit_logging ? 1 : 0·
+  project                = var.project_id·
+  name                   = \&quot;${local.name}-iam-audit-sink\&quot;·
+  destination            = var.audit_log_sink_destination != \&quot;\&quot; ? var.audit_log_sink_destination : \&quot;pubsub.googleapis.com/${google_pubsub_topic.audit_logs[0].id}\&quot;·
+  filter                 = length(local.audit_log_filter) &gt; 0 ? join(\&quot; OR \&quot;, local.audit_log_filter) : \&quot;protoPayload.methodName:\\\&quot;google.iam\\\&quot;\&quot;·
+  unique_writer_identity = true···
+  # Exclude specific services if configured·
+  dynamic \&quot;exclusions\&quot; {·
+    for_each = var.audit_log_exclude_services·
+    content {·
+      name        = \&quot;exclude-${exclusions.value}\&quot;·
+      description = \&quot;Exclude ${exclusions.value} from audit logging\&quot;·
+      filter      = \&quot;protoPayload.serviceName=\\\&quot;${exclusions.value}\\\&quot;\&quot;·
+    }·
+  }·
+}···
+# Grant log writer permissions to the sink·
+resource \&quot;google_project_iam_member\&quot; \&quot;audit_sink_writer\&quot; {·
+  count   = var.enable_audit_logging &amp;&amp; var.audit_log_sink_destination == \&quot;\&quot; ? 1 : 0·
+  project = var.project_id·
+  role    = \&quot;roles/pubsub.publisher\&quot;·
+  member  = google_logging_project_sink.iam_audit_sink[0].writer_identity·
+}···
+# -----------------------------------------------------------------------·
+# Workload Identity Federation (Optional)·
+# -----------------------------------------------------------------------···
+# Workload Identity Pools·
+resource \&quot;google_iam_workload_identity_pool\&quot; \&quot;pools\&quot; {·
+  for_each                  = var.workload_identity_pools·
+  project                   = var.project_id·
+  workload_identity_pool_id = \&quot;${local.name}-${each.key}\&quot;·
+  display_name              = each.value.display_name·
+  description               = each.value.description···
+  labels = var.common_labels·
+}···
+# Workload Identity Providers·
+resource \&quot;google_iam_workload_identity_pool_provider\&quot; \&quot;providers\&quot; {·
+  for_each                           = var.workload_identity_providers·
+  project                            = var.project_id·
+  workload_identity_pool_id          = each.value.pool_id·
+  workload_identity_pool_provider_id = each.value.provider_id·
+  display_name                       = each.key·
+  attribute_mapping                  = each.value.attribute_mapping·
+  attribute_condition                = each.value.attribute_condition···
+  oidc {·
+    issuer_uri = each.value.issuer_uri·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Security Monitoring - Log-based Metrics·
+# -----------------------------------------------------------------------···
+# Log-based metric for service account key creation·
+resource \&quot;google_logging_metric\&quot; \&quot;sa_key_creation\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/iam/sa_key_creation\&quot;·
+  filter  = \&quot;protoPayload.methodName=\\\&quot;google.iam.admin.v1.CreateServiceAccountKey\\\&quot; resource.type=\\\&quot;service_account\\\&quot;\&quot;·
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;service_account_id\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The service account ID where key was created\&quot;·
+    }·
+  }·
+  label_extractors = {·
+    \&quot;service_account_id\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;projects/.+/serviceAccounts/(.+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for IAM policy changes·
+resource \&quot;google_logging_metric\&quot; \&quot;iam_policy_changes\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/iam/policy_changes\&quot;·
+  filter  = \&quot;protoPayload.methodName=\\\&quot;SetIamPolicy\\\&quot; protoPayload.@type=\\\&quot;type.googleapis.com/google.cloud.audit.AuditLog\\\&quot;\&quot;·
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;changed_role\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The role that was changed\&quot;·
+    }·
+  }·
+  label_extractors = {·
+    \&quot;changed_role\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.response.bindings[0].role, \\\&quot;roles/(.+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for service account impersonation·
+resource \&quot;google_logging_metric\&quot; \&quot;sa_impersonation\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/iam/sa_impersonation\&quot;·
+  filter  = \&quot;protoPayload.methodName=\\\&quot;GenerateAccessToken\\\&quot; protoPayload.authenticationInfo.principalEmail!=\\\&quot;\\\&quot;\&quot;·
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;impersonated_sa\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The service account that was impersonated\&quot;·
+    }·
+  }·
+  label_extractors = {·
+    \&quot;impersonated_sa\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.request.name, \\\&quot;projects/.+/serviceAccounts/(.+)\\\&quot;)\&quot;·
+  }·
+}·
+&quot;
+    at Object.&lt;anonymous&gt; (C:\Users\shash\Documents\Casper\tests\terraform\terraform-validation.test.ts:104:25)
+    at Promise.then.completed (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:298:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:231:10)
+    at _callCircusTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:316:40)
+    at _runTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:252:3)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:126:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at run (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:71:3)
+    at runAndTransformResultsToJestFormat (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapterInit.js:122:21)
+    at jestAdapter (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapter.js:79:19)
+    at runTestInternal (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:367:16)
+    at runTest (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:444:34)</failure>
+    </testcase>
+    <testcase classname="Terraform Validation › IAM Configuration" name="should define Secret Manager access roles" time="0.001">
+      <failure>Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: &quot;roles/secretmanager.secretAccessor&quot;
+Received string:    &quot;# Casper IAM Module - Main Resources·
+# Core IAM resources for the Casper project···
+# -----------------------------------------------------------------------·
+# Locals·
+# -----------------------------------------------------------------------···
+locals {·
+  # Combined service accounts from both legacy and microservice configurations·
+  all_service_accounts = merge(·
+    { for key, sa in var.service_accounts : key =&gt; {·
+      display_name = sa.display_name·
+      description  = sa.description·
+      disabled     = sa.disabled·
+      roles        = []·
+      custom_roles = []·
+    }},·
+    { for key, sa in var.microservice_accounts : key =&gt; {·
+      display_name = sa.display_name·
+      description  = sa.description·
+      disabled     = false·
+      roles        = sa.roles·
+      custom_roles = sa.custom_roles·
+    }}·
+  )···
+  # Resource naming helper·
+  name = var.name_suffix != \&quot;\&quot; ? \&quot;${var.name_prefix}-${var.name_suffix}\&quot; : var.name_prefix···
+  # Audit log filter·
+  audit_log_filter = compact(concat(·
+    [\&quot;protoPayload.methodName=\\\&quot;google.iam\\\&quot;\&quot;],·
+    [\&quot;protoPayload.methodName=\\\&quot;SetIamPolicy\\\&quot;\&quot;],·
+    [\&quot;protoPayload.methodName=\\\&quot;TestIamPermissions\\\&quot;\&quot;],·
+    [\&quot;protoPayload.methodName=\\\&quot;GetIamPolicy\\\&quot;\&quot;],·
+    [\&quot;resource.type=\\\&quot;service_account\\\&quot;\&quot;],·
+    var.audit_log_include_permissions·
+  ))·
+}···
+# -----------------------------------------------------------------------·
+# Custom IAM Roles·
+# -----------------------------------------------------------------------···
+# Custom role for data processing operations·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;data_processor\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperDataProcessor\&quot;·
+  title       = try(var.custom_roles[\&quot;data_processor\&quot;].title, \&quot;Casper Data Processor Role\&quot;)·
+  description = try(var.custom_roles[\&quot;data_processor\&quot;].description, \&quot;Custom role for data processing operations with minimal required permissions\&quot;)·
+  permissions = try(var.custom_roles[\&quot;data_processor\&quot;].permissions, [·
+    # \&quot;bigtable.tables.readRows\&quot;, # REMOVED - Bigtable not used·
+    # \&quot;bigtable.tables.mutateRows\&quot;, # REMOVED - Bigtable not used·
+    \&quot;datastore.entities.get\&quot;,·
+    \&quot;datastore.entities.list\&quot;,·
+    \&quot;datastore.entities.create\&quot;,·
+    \&quot;datastore.entities.update\&quot;,·
+    \&quot;datastore.entities.delete\&quot;,·
+    \&quot;storage.objects.get\&quot;,·
+    \&quot;storage.objects.list\&quot;,·
+    \&quot;storage.objects.create\&quot;,·
+    \&quot;storage.objects.delete\&quot;,·
+    \&quot;pubsub.topics.publish\&quot;,·
+    \&quot;pubsub.subscriptions.consume\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;data_processor\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Custom role for API gateway operations·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;api_gateway\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperApiGateway\&quot;·
+  title       = try(var.custom_roles[\&quot;api_gateway\&quot;].title, \&quot;Casper API Gateway Role\&quot;)·
+  description = try(var.custom_roles[\&quot;api_gateway\&quot;].description, \&quot;Custom role for API gateway operations\&quot;)·
+  permissions = try(var.custom_roles[\&quot;api_gateway\&quot;].permissions, [·
+    \&quot;apigee.environments.get\&quot;,·
+    \&quot;apigee.environments.list\&quot;,·
+    \&quot;apigee.deployments.get\&quot;,·
+    \&quot;apigee.deployments.list\&quot;,·
+    \&quot;apigee.apiproducts.get\&quot;,·
+    \&quot;apigee.apiproducts.list\&quot;,·
+    \&quot;apigee.developers.get\&quot;,·
+    \&quot;apigee.developers.list\&quot;,·
+    \&quot;servicemanagement.services.get\&quot;,·
+    \&quot;servicemanagement.services.list\&quot;,·
+    \&quot;serviceusage.services.get\&quot;,·
+    \&quot;serviceusage.services.list\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;api_gateway\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Custom role for ML/AI operations·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;ml_operator\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperMLOperator\&quot;·
+  title       = try(var.custom_roles[\&quot;ml_operator\&quot;].title, \&quot;Casper ML Operator Role\&quot;)·
+  description = try(var.custom_roles[\&quot;ml_operator\&quot;].description, \&quot;Custom role for ML/AI operations with minimal permissions\&quot;)·
+  permissions = try(var.custom_roles[\&quot;ml_operator\&quot;].permissions, [·
+    \&quot;aiplatform.models.get\&quot;,·
+    \&quot;aiplatform.models.list\&quot;,·
+    \&quot;aiplatform.models.predict\&quot;,·
+    \&quot;aiplatform.endpoints.get\&quot;,·
+    \&quot;aiplatform.endpoints.list\&quot;,·
+    \&quot;aiplatform.endpoints.predict\&quot;,·
+    \&quot;aiplatform.batchPredictionJobs.get\&quot;,·
+    \&quot;aiplatform.batchPredictionJobs.list\&quot;,·
+    \&quot;aiplatform.batchPredictionJobs.create\&quot;,·
+    \&quot;storage.objects.get\&quot;,·
+    \&quot;storage.objects.list\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;ml_operator\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Custom role for monitoring and observability·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;monitoring_operator\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperMonitoringOperator\&quot;·
+  title       = try(var.custom_roles[\&quot;monitoring_operator\&quot;].title, \&quot;Casper Monitoring Operator Role\&quot;)·
+  description = try(var.custom_roles[\&quot;monitoring_operator\&quot;].description, \&quot;Custom role for monitoring and observability operations\&quot;)·
+  permissions = try(var.custom_roles[\&quot;monitoring_operator\&quot;].permissions, [·
+    \&quot;monitoring.dashboards.get\&quot;,·
+    \&quot;monitoring.dashboards.list\&quot;,·
+    \&quot;monitoring.metricDescriptors.get\&quot;,·
+    \&quot;monitoring.metricDescriptors.list\&quot;,·
+    \&quot;monitoring.timeSeries.list\&quot;,·
+    \&quot;monitoring.alertPolicies.get\&quot;,·
+    \&quot;monitoring.alertPolicies.list\&quot;,·
+    \&quot;logging.logEntries.list\&quot;,·
+    \&quot;logging.logs.list\&quot;,·
+    \&quot;logging.logMetrics.get\&quot;,·
+    \&quot;logging.logMetrics.list\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;monitoring_operator\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Custom role for CI/CD operations·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;cicd_operator\&quot; {·
+  project     = var.project_id·
+  role_id     = \&quot;casperCICDOperator\&quot;·
+  title       = try(var.custom_roles[\&quot;cicd_operator\&quot;].title, \&quot;Casper CI/CD Operator Role\&quot;)·
+  description = try(var.custom_roles[\&quot;cicd_operator\&quot;].description, \&quot;Custom role for CI/CD pipeline operations\&quot;)·
+  permissions = try(var.custom_roles[\&quot;cicd_operator\&quot;].permissions, [·
+    \&quot;cloudbuild.builds.create\&quot;,·
+    \&quot;cloudbuild.builds.get\&quot;,·
+    \&quot;cloudbuild.builds.list\&quot;,·
+    \&quot;cloudbuild.builds.update\&quot;,·
+    \&quot;artifactregistry.repositories.get\&quot;,·
+    \&quot;artifactregistry.repositories.list\&quot;,·
+    \&quot;artifactregistry.dockerimages.get\&quot;,·
+    \&quot;artifactregistry.dockerimages.list\&quot;,·
+    \&quot;artifactregistry.versions.get\&quot;,·
+    \&quot;artifactregistry.versions.list\&quot;,·
+    \&quot;storage.objects.get\&quot;,·
+    \&quot;storage.objects.list\&quot;,·
+    \&quot;storage.objects.create\&quot;,·
+  ])·
+  stage = try(var.custom_roles[\&quot;cicd_operator\&quot;].stage, \&quot;GA\&quot;)···
+  labels = var.common_labels·
+}···
+# Additional custom roles from variable input (excluding the built-in ones)·
+resource \&quot;google_project_iam_custom_role\&quot; \&quot;additional\&quot; {·
+  for_each = {·
+    for k, v in var.custom_roles : k =&gt; v·
+    if !contains([\&quot;data_processor\&quot;, \&quot;api_gateway\&quot;, \&quot;ml_operator\&quot;, \&quot;monitoring_operator\&quot;, \&quot;cicd_operator\&quot;], k)·
+  }·
+  project     = var.project_id·
+  role_id     = \&quot;casper${replace(title(replace(each.key, \&quot;_\&quot;, \&quot; \&quot;)), \&quot; \&quot;, \&quot;\&quot;)}\&quot;·
+  title       = each.value.title·
+  description = each.value.description·
+  permissions = each.value.permissions·
+  stage       = each.value.stage···
+  labels = var.common_labels·
+}···
+# -----------------------------------------------------------------------·
+# Service Accounts·
+# -----------------------------------------------------------------------···
+# Create service accounts for microservices·
+resource \&quot;google_service_account\&quot; \&quot;microservice\&quot; {·
+  for_each     = local.all_service_accounts·
+  project      = var.project_id·
+  account_id   = \&quot;${local.name}-${each.key}\&quot;·
+  display_name = each.value.display_name·
+  description  = each.value.description·
+  disabled     = each.value.disabled···
+  labels = merge(var.common_labels, {·
+    service-type = \&quot;microservice\&quot;·
+    service-name = each.key·
+  })·
+}···
+# -----------------------------------------------------------------------·
+# IAM Role Bindings for Service Accounts·
+# -----------------------------------------------------------------------···
+# Bind predefined roles to microservice accounts·
+resource \&quot;google_project_iam_member\&quot; \&quot;microservice_roles\&quot; {·
+  for_each = merge([·
+    for sa_key, sa in local.all_service_accounts : {·
+      for role in sa.roles : \&quot;${sa_key}-${role}\&quot; =&gt; {·
+        sa_key = sa_key·
+        role   = role·
+      }·
+    }·
+  ]...)···
+  project = var.project_id·
+  role    = each.value.role·
+  member  = \&quot;serviceAccount:${google_service_account.microservice[each.value.sa_key].email}\&quot;·
+}···
+# Bind custom roles to microservice accounts·
+resource \&quot;google_project_iam_member\&quot; \&quot;microservice_custom_roles\&quot; {·
+  for_each = merge([·
+    for sa_key, sa in local.all_service_accounts : {·
+      for custom_role in sa.custom_roles : \&quot;${sa_key}-${custom_role}\&quot; =&gt; {·
+        sa_key    = sa_key·
+        role_name = custom_role·
+      }·
+    }·
+  ]...)···
+  project = var.project_id·
+  role    = \&quot;projects/${var.project_id}/roles/${each.value.role_name}\&quot;·
+  member  = \&quot;serviceAccount:${google_service_account.microservice[each.value.sa_key].email}\&quot;·
+}···
+# Additional role bindings from variable·
+resource \&quot;google_project_iam_member\&quot; \&quot;additional_bindings\&quot; {·
+  for_each = var.role_bindings···
+  project = var.project_id·
+  role    = each.value.role·
+  member  = each.value.members[0]···
+  dynamic \&quot;condition\&quot; {·
+    for_each = each.value.condition_name != null ? [1] : []·
+    content {·
+      title      = each.value.condition_name·
+      expression = each.value.condition_expr·
+    }·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Service Account Keys (Optional - for non-workload identity scenarios)·
+# -----------------------------------------------------------------------···
+resource \&quot;google_service_account_key\&quot; \&quot;microservice_keys\&quot; {·
+  for_each           = var.create_service_account_keys ? google_service_account.microservice : {}·
+  service_account_id = each.value.name·
+  public_key_type    = \&quot;TYPE_X509_PEM_FILE\&quot;···
+  labels = merge(var.common_labels, {·
+    managed-by   = \&quot;terraform\&quot;·
+    rotation-days = tostring(var.key_rotation_period_days)·
+  })·
+}···
+# -----------------------------------------------------------------------·
+# Key Rotation Configuration via Organization Policies·
+# -----------------------------------------------------------------------···
+# Organization policy to restrict service account key age·
+resource \&quot;google_project_organization_policy\&quot; \&quot;service_account_key_restriction\&quot; {·
+  count      = var.enable_key_rotation ? 1 : 0·
+  project    = var.project_id·
+  constraint = \&quot;iam.disableServiceAccountKeyCreation\&quot;···
+  boolean_policy {·
+    enforced = var.disable_service_account_key_creation·
+  }·
+}···
+# Organization policy to restrict allowed key types·
+resource \&quot;google_project_organization_policy\&quot; \&quot;allowed_key_types\&quot; {·
+  count      = var.enable_key_rotation &amp;&amp; length(var.allowed_service_account_key_types) &gt; 0 ? 1 : 0·
+  project    = var.project_id·
+  constraint = \&quot;iam.allowedServiceAccountKeyTypes\&quot;···
+  list_policy {·
+    allow {·
+      values = var.allowed_service_account_key_types·
+    }·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Audit Logging Configuration·
+# -----------------------------------------------------------------------···
+# Audit log sink for IAM operations·
+resource \&quot;google_project_iam_audit_config\&quot; \&quot;audit_config\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  service = \&quot;allServices\&quot;···
+  audit_log_config {·
+    log_type = \&quot;ADMIN_READ\&quot;·
+  }···
+  audit_log_config {·
+    log_type = \&quot;DATA_READ\&quot;·
+  }···
+  audit_log_config {·
+    log_type = \&quot;DATA_WRITE\&quot;·
+  }·
+}···
+# Pub/Sub topic for audit log exports·
+resource \&quot;google_pubsub_topic\&quot; \&quot;audit_logs\&quot; {·
+  count   = var.enable_audit_logging &amp;&amp; var.audit_log_sink_destination == \&quot;\&quot; ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}-audit-logs\&quot;···
+  labels = merge(var.common_labels, {·
+    log-type = \&quot;audit\&quot;·
+  })···
+  message_retention_duration = \&quot;604800s\&quot; # 7 days·
+}···
+# Log sink for IAM audit logs·
+resource \&quot;google_logging_project_sink\&quot; \&quot;iam_audit_sink\&quot; {·
+  count                  = var.enable_audit_logging ? 1 : 0·
+  project                = var.project_id·
+  name                   = \&quot;${local.name}-iam-audit-sink\&quot;·
+  destination            = var.audit_log_sink_destination != \&quot;\&quot; ? var.audit_log_sink_destination : \&quot;pubsub.googleapis.com/${google_pubsub_topic.audit_logs[0].id}\&quot;·
+  filter                 = length(local.audit_log_filter) &gt; 0 ? join(\&quot; OR \&quot;, local.audit_log_filter) : \&quot;protoPayload.methodName:\\\&quot;google.iam\\\&quot;\&quot;·
+  unique_writer_identity = true···
+  # Exclude specific services if configured·
+  dynamic \&quot;exclusions\&quot; {·
+    for_each = var.audit_log_exclude_services·
+    content {·
+      name        = \&quot;exclude-${exclusions.value}\&quot;·
+      description = \&quot;Exclude ${exclusions.value} from audit logging\&quot;·
+      filter      = \&quot;protoPayload.serviceName=\\\&quot;${exclusions.value}\\\&quot;\&quot;·
+    }·
+  }·
+}···
+# Grant log writer permissions to the sink·
+resource \&quot;google_project_iam_member\&quot; \&quot;audit_sink_writer\&quot; {·
+  count   = var.enable_audit_logging &amp;&amp; var.audit_log_sink_destination == \&quot;\&quot; ? 1 : 0·
+  project = var.project_id·
+  role    = \&quot;roles/pubsub.publisher\&quot;·
+  member  = google_logging_project_sink.iam_audit_sink[0].writer_identity·
+}···
+# -----------------------------------------------------------------------·
+# Workload Identity Federation (Optional)·
+# -----------------------------------------------------------------------···
+# Workload Identity Pools·
+resource \&quot;google_iam_workload_identity_pool\&quot; \&quot;pools\&quot; {·
+  for_each                  = var.workload_identity_pools·
+  project                   = var.project_id·
+  workload_identity_pool_id = \&quot;${local.name}-${each.key}\&quot;·
+  display_name              = each.value.display_name·
+  description               = each.value.description···
+  labels = var.common_labels·
+}···
+# Workload Identity Providers·
+resource \&quot;google_iam_workload_identity_pool_provider\&quot; \&quot;providers\&quot; {·
+  for_each                           = var.workload_identity_providers·
+  project                            = var.project_id·
+  workload_identity_pool_id          = each.value.pool_id·
+  workload_identity_pool_provider_id = each.value.provider_id·
+  display_name                       = each.key·
+  attribute_mapping                  = each.value.attribute_mapping·
+  attribute_condition                = each.value.attribute_condition···
+  oidc {·
+    issuer_uri = each.value.issuer_uri·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Security Monitoring - Log-based Metrics·
+# -----------------------------------------------------------------------···
+# Log-based metric for service account key creation·
+resource \&quot;google_logging_metric\&quot; \&quot;sa_key_creation\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/iam/sa_key_creation\&quot;·
+  filter  = \&quot;protoPayload.methodName=\\\&quot;google.iam.admin.v1.CreateServiceAccountKey\\\&quot; resource.type=\\\&quot;service_account\\\&quot;\&quot;·
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;service_account_id\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The service account ID where key was created\&quot;·
+    }·
+  }·
+  label_extractors = {·
+    \&quot;service_account_id\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.resourceName, \\\&quot;projects/.+/serviceAccounts/(.+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for IAM policy changes·
+resource \&quot;google_logging_metric\&quot; \&quot;iam_policy_changes\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/iam/policy_changes\&quot;·
+  filter  = \&quot;protoPayload.methodName=\\\&quot;SetIamPolicy\\\&quot; protoPayload.@type=\\\&quot;type.googleapis.com/google.cloud.audit.AuditLog\\\&quot;\&quot;·
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;changed_role\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The role that was changed\&quot;·
+    }·
+  }·
+  label_extractors = {·
+    \&quot;changed_role\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.response.bindings[0].role, \\\&quot;roles/(.+)\\\&quot;)\&quot;·
+  }·
+}···
+# Log-based metric for service account impersonation·
+resource \&quot;google_logging_metric\&quot; \&quot;sa_impersonation\&quot; {·
+  count   = var.enable_audit_logging ? 1 : 0·
+  project = var.project_id·
+  name    = \&quot;${local.name}/iam/sa_impersonation\&quot;·
+  filter  = \&quot;protoPayload.methodName=\\\&quot;GenerateAccessToken\\\&quot; protoPayload.authenticationInfo.principalEmail!=\\\&quot;\\\&quot;\&quot;·
+  metric_descriptor {·
+    metric_kind = \&quot;DELTA\&quot;·
+    value_type  = \&quot;INT64\&quot;·
+    unit        = \&quot;1\&quot;·
+    labels {·
+      key         = \&quot;impersonated_sa\&quot;·
+      value_type  = \&quot;STRING\&quot;·
+      description = \&quot;The service account that was impersonated\&quot;·
+    }·
+  }·
+  label_extractors = {·
+    \&quot;impersonated_sa\&quot; = \&quot;REGEXP_EXTRACT(protoPayload.request.name, \\\&quot;projects/.+/serviceAccounts/(.+)\\\&quot;)\&quot;·
+  }·
+}·
+&quot;
+    at Object.&lt;anonymous&gt; (C:\Users\shash\Documents\Casper\tests\terraform\terraform-validation.test.ts:108:25)
+    at Promise.then.completed (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:298:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:231:10)
+    at _callCircusTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:316:40)
+    at _runTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:252:3)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:126:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at run (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:71:3)
+    at runAndTransformResultsToJestFormat (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapterInit.js:122:21)
+    at jestAdapter (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapter.js:79:19)
+    at runTestInternal (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:367:16)
+    at runTest (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:444:34)</failure>
+    </testcase>
+    <testcase classname="Terraform Validation › IAM Configuration" name="should follow least privilege principle" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › IAM Configuration" name="should define service accounts" time="0.001">
+    </testcase>
+    <testcase classname="Terraform Validation › Root Configuration" name="should use modules for KMS" time="0.001">
+      <failure>Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: &quot;module \&quot;kms\&quot;&quot;
+Received string:    &quot;# Casper AI Personal Assistant - GCP Project Setup·
+# Main Terraform Configuration···
+locals {·
+  project_id   = var.project_id·
+  project_name = var.project_name·
+  environment  = var.environment·
+  region       = var.region·
+  zone         = var.zone···
+  common_labels = {·
+    project     = \&quot;casper\&quot;·
+    environment = var.environment·
+    managed-by  = \&quot;terraform\&quot;·
+    application = \&quot;ai-assistant\&quot;·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Project Creation·
+# -----------------------------------------------------------------------···
+resource \&quot;google_project\&quot; \&quot;casper_project\&quot; {·
+  name            = local.project_name·
+  project_id      = local.project_id·
+  billing_account = var.billing_account·
+  org_id          = var.organization_id···
+  labels = local.common_labels···
+  # Prevent accidental deletion·
+  deletion_policy = \&quot;PREVENT\&quot;·
+}···
+# -----------------------------------------------------------------------·
+# Enable Required APIs·
+# -----------------------------------------------------------------------···
+resource \&quot;google_project_service\&quot; \&quot;casper_apis\&quot; {·
+  for_each                   = toset(var.enable_apis)·
+  project                    = google_project.casper_project.project_id·
+  service                    = each.value·
+  disable_on_destroy         = false·
+  disable_dependent_services = false·
+}···
+# -----------------------------------------------------------------------·
+# Billing Budget &amp; Alerts·
+# -----------------------------------------------------------------------···
+resource \&quot;google_billing_budget\&quot; \&quot;casper_budget\&quot; {·
+  billing_account = var.billing_account·
+  display_name    = \&quot;Casper AI Assistant - Monthly Budget\&quot;···
+  budget_filter {·
+    projects = [\&quot;projects/${google_project.casper_project.project_id}\&quot;]·
+  }···
+  amount {·
+    specified_amount {·
+      units = tostring(var.billing_alert_amount)·
+    }·
+  }···
+  threshold_rules {·
+    threshold_percent = 0.5·
+    spend_basis {·
+      forecasted_spend {}·
+    }·
+  }···
+  threshold_rules {·
+    threshold_percent = 0.75·
+    spend_basis {·
+      forecasted_spend {}·
+    }·
+  }···
+  threshold_rules {·
+    threshold_percent = 0.9·
+    spend_basis {·
+      forecasted_spend {}·
+    }·
+  }···
+  threshold_rules {·
+    threshold_percent = 1.0·
+    spend_basis {·
+      forecasted_spend {}·
+    }·
+  }···
+  all_updates_rule {·
+    pubsub_topic = google_pubsub_topic.billing_alerts.id·
+  }···
+  depends_on = [google_project_service.casper_apis]·
+}···
+# -----------------------------------------------------------------------·
+# Pub/Sub Topic for Billing Alerts·
+# -----------------------------------------------------------------------···
+resource \&quot;google_pubsub_topic\&quot; \&quot;billing_alerts\&quot; {·
+  name    = var.alert_pubsub_topic·
+  project = google_project.casper_project.project_id···
+  labels = local.common_labels·
+}···
+# -----------------------------------------------------------------------·
+# Cloud Monitoring - Uptime Check &amp; Alert Policy·
+# -----------------------------------------------------------------------···
+resource \&quot;google_monitoring_notification_channel\&quot; \&quot;email_alert\&quot; {·
+  count        = var.alert_email != \&quot;\&quot; ? 1 : 0·
+  project      = google_project.casper_project.project_id·
+  display_name = \&quot;Casper Email Alert Channel\&quot;·
+  type         = \&quot;email\&quot;···
+  labels = {·
+    email_address = var.alert_email·
+  }·
+}···
+resource \&quot;google_monitoring_alert_policy\&quot; \&quot;high_error_rate\&quot; {·
+  project      = google_project.casper_project.project_id·
+  display_name = \&quot;Casper - High Error Rate Alert\&quot;·
+  combiner     = \&quot;OR\&quot;···
+  conditions {·
+    display_name = \&quot;High Error Rate\&quot;···
+    condition_threshold {·
+      filter     = \&quot;resource.type = \\\&quot;global\\\&quot; AND metric.type = \\\&quot;serviceruntime.googleapis.com/api/request_count\\\&quot;\&quot;·
+      duration   = \&quot;300s\&quot;·
+      comparison = \&quot;COMPARISON_GT\&quot;·
+      threshold_value = 0.05···
+      aggregations {·
+        alignment_period     = \&quot;300s\&quot;·
+        per_series_aligner   = \&quot;ALIGN_FRACTION_TRUE\&quot;·
+        cross_series_reducer = \&quot;REDUCE_MEAN\&quot;·
+      }···
+      trigger {·
+        count = 1·
+      }·
+    }·
+  }···
+  notification_channels = length(google_monitoring_notification_channel.email_alert) &gt; 0 ? [google_monitoring_notification_channel.email_alert[0].name] : []···
+  user_labels = local.common_labels·
+}···
+resource \&quot;google_monitoring_alert_policy\&quot; \&quot;high_latency\&quot; {·
+  project      = google_project.casper_project.project_id·
+  display_name = \&quot;Casper - High API Latency Alert\&quot;·
+  combiner     = \&quot;OR\&quot;···
+  conditions {·
+    display_name = \&quot;High API Latency\&quot;···
+    condition_threshold {·
+      filter     = \&quot;resource.type = \\\&quot;global\\\&quot; AND metric.type = \\\&quot;serviceruntime.googleapis.com/api/request_latencies\\\&quot;\&quot;·
+      duration   = \&quot;300s\&quot;·
+      comparison = \&quot;COMPARISON_GT\&quot;·
+      threshold_value = 500···
+      aggregations {·
+        alignment_period     = \&quot;300s\&quot;·
+        per_series_aligner   = \&quot;ALIGN_PERCENTILE_95\&quot;·
+        cross_series_reducer = \&quot;REDUCE_MEAN\&quot;·
+      }···
+      trigger {·
+        count = 1·
+      }·
+    }·
+  }···
+  notification_channels = length(google_monitoring_notification_channel.email_alert) &gt; 0 ? [google_monitoring_notification_channel.email_alert[0].name] : []···
+  user_labels = local.common_labels·
+}···
+# -----------------------------------------------------------------------·
+# Cloud Monitoring - Custom Dashboard·
+# -----------------------------------------------------------------------···
+resource \&quot;google_monitoring_dashboard\&quot; \&quot;casper_dashboard\&quot; {·
+  project = google_project.casper_project.project_id···
+  dashboard_json = jsonencode({·
+    displayName = \&quot;Casper AI Assistant - Overview\&quot;·
+    labels      = local.common_labels·
+    gridLayout = {·
+      columns = 2·
+      widgets = [·
+        {·
+          title = \&quot;API Request Count\&quot;·
+          xyChart = {·
+            dataSets = [{·
+              timeSeriesQuery = {·
+                timeSeriesFilter = {·
+                  filter = \&quot;resource.type=\\\&quot;global\\\&quot; metric.type=\\\&quot;serviceruntime.googleapis.com/api/request_count\\\&quot;\&quot;·
+                  aggregation = {·
+                    alignmentPeriod    = \&quot;300s\&quot;·
+                    perSeriesAligner   = \&quot;ALIGN_RATE\&quot;·
+                    crossSeriesReducer = \&quot;REDUCE_SUM\&quot;·
+                  }·
+                }·
+              }·
+            }]·
+            chartOptions = {·
+              mode = \&quot;COLOR\&quot;·
+            }·
+          }·
+        },·
+        {·
+          title = \&quot;API Latency (p95)\&quot;·
+          xyChart = {·
+            dataSets = [{·
+              timeSeriesQuery = {·
+                timeSeriesFilter = {·
+                  filter = \&quot;resource.type=\\\&quot;global\\\&quot; metric.type=\\\&quot;serviceruntime.googleapis.com/api/request_latencies\\\&quot;\&quot;·
+                  aggregation = {·
+                    alignmentPeriod    = \&quot;300s\&quot;·
+                    perSeriesAligner   = \&quot;ALIGN_PERCENTILE_95\&quot;·
+                    crossSeriesReducer = \&quot;REDUCE_MEAN\&quot;·
+                  }·
+                }·
+              }·
+            }]·
+            chartOptions = {·
+              mode = \&quot;COLOR\&quot;·
+            }·
+          }·
+        },·
+        {·
+          title = \&quot;Budget Status\&quot;·
+          xyChart = {·
+            dataSets = [{·
+              timeSeriesQuery = {·
+                timeSeriesFilter = {·
+                  filter = \&quot;resource.type=\\\&quot;billing_account\\\&quot; metric.type=\\\&quot;billing.googleapis.com/budget/alert\\\&quot;\&quot;·
+                  aggregation = {·
+                    alignmentPeriod    = \&quot;60s\&quot;·
+                    perSeriesAligner   = \&quot;ALIGN_MEAN\&quot;·
+                    crossSeriesReducer = \&quot;REDUCE_LAST\&quot;·
+                  }·
+                }·
+              }·
+            }]·
+            chartOptions = {·
+              mode = \&quot;COLOR\&quot;·
+            }·
+          }·
+        },·
+        {·
+          title = \&quot;Error Rate\&quot;·
+          xyChart = {·
+            dataSets = [{·
+              timeSeriesQuery = {·
+                timeSeriesFilter = {·
+                  filter = \&quot;resource.type=\\\&quot;global\\\&quot; metric.type=\\\&quot;serviceruntime.googleapis.com/api/request_count\\\&quot; metric.label.response_code!=\\\&quot;0\\\&quot;\&quot;·
+                  aggregation = {·
+                    alignmentPeriod    = \&quot;300s\&quot;·
+                    perSeriesAligner   = \&quot;ALIGN_RATE\&quot;·
+                    crossSeriesReducer = \&quot;REDUCE_SUM\&quot;·
+                  }·
+                }·
+              }·
+            }]·
+            chartOptions = {·
+              mode = \&quot;COLOR\&quot;·
+            }·
+          }·
+        }·
+      ]·
+    }·
+  })·
+}···
+# -----------------------------------------------------------------------·
+# Outputs moved to outputs.tf to avoid duplication·
+# -----------------------------------------------------------------------·
+&quot;
+    at Object.&lt;anonymous&gt; (C:\Users\shash\Documents\Casper\tests\terraform\terraform-validation.test.ts:134:22)
+    at Promise.then.completed (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:298:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:231:10)
+    at _callCircusTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:316:40)
+    at _runTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:252:3)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:126:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at run (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:71:3)
+    at runAndTransformResultsToJestFormat (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapterInit.js:122:21)
+    at jestAdapter (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapter.js:79:19)
+    at runTestInternal (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:367:16)
+    at runTest (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:444:34)</failure>
+    </testcase>
+    <testcase classname="Terraform Validation › Root Configuration" name="should use modules for secrets" time="0">
+      <failure>Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: &quot;module \&quot;secrets\&quot;&quot;
+Received string:    &quot;# Casper AI Personal Assistant - GCP Project Setup·
+# Main Terraform Configuration···
+locals {·
+  project_id   = var.project_id·
+  project_name = var.project_name·
+  environment  = var.environment·
+  region       = var.region·
+  zone         = var.zone···
+  common_labels = {·
+    project     = \&quot;casper\&quot;·
+    environment = var.environment·
+    managed-by  = \&quot;terraform\&quot;·
+    application = \&quot;ai-assistant\&quot;·
+  }·
+}···
+# -----------------------------------------------------------------------·
+# Project Creation·
+# -----------------------------------------------------------------------···
+resource \&quot;google_project\&quot; \&quot;casper_project\&quot; {·
+  name            = local.project_name·
+  project_id      = local.project_id·
+  billing_account = var.billing_account·
+  org_id          = var.organization_id···
+  labels = local.common_labels···
+  # Prevent accidental deletion·
+  deletion_policy = \&quot;PREVENT\&quot;·
+}···
+# -----------------------------------------------------------------------·
+# Enable Required APIs·
+# -----------------------------------------------------------------------···
+resource \&quot;google_project_service\&quot; \&quot;casper_apis\&quot; {·
+  for_each                   = toset(var.enable_apis)·
+  project                    = google_project.casper_project.project_id·
+  service                    = each.value·
+  disable_on_destroy         = false·
+  disable_dependent_services = false·
+}···
+# -----------------------------------------------------------------------·
+# Billing Budget &amp; Alerts·
+# -----------------------------------------------------------------------···
+resource \&quot;google_billing_budget\&quot; \&quot;casper_budget\&quot; {·
+  billing_account = var.billing_account·
+  display_name    = \&quot;Casper AI Assistant - Monthly Budget\&quot;···
+  budget_filter {·
+    projects = [\&quot;projects/${google_project.casper_project.project_id}\&quot;]·
+  }···
+  amount {·
+    specified_amount {·
+      units = tostring(var.billing_alert_amount)·
+    }·
+  }···
+  threshold_rules {·
+    threshold_percent = 0.5·
+    spend_basis {·
+      forecasted_spend {}·
+    }·
+  }···
+  threshold_rules {·
+    threshold_percent = 0.75·
+    spend_basis {·
+      forecasted_spend {}·
+    }·
+  }···
+  threshold_rules {·
+    threshold_percent = 0.9·
+    spend_basis {·
+      forecasted_spend {}·
+    }·
+  }···
+  threshold_rules {·
+    threshold_percent = 1.0·
+    spend_basis {·
+      forecasted_spend {}·
+    }·
+  }···
+  all_updates_rule {·
+    pubsub_topic = google_pubsub_topic.billing_alerts.id·
+  }···
+  depends_on = [google_project_service.casper_apis]·
+}···
+# -----------------------------------------------------------------------·
+# Pub/Sub Topic for Billing Alerts·
+# -----------------------------------------------------------------------···
+resource \&quot;google_pubsub_topic\&quot; \&quot;billing_alerts\&quot; {·
+  name    = var.alert_pubsub_topic·
+  project = google_project.casper_project.project_id···
+  labels = local.common_labels·
+}···
+# -----------------------------------------------------------------------·
+# Cloud Monitoring - Uptime Check &amp; Alert Policy·
+# -----------------------------------------------------------------------···
+resource \&quot;google_monitoring_notification_channel\&quot; \&quot;email_alert\&quot; {·
+  count        = var.alert_email != \&quot;\&quot; ? 1 : 0·
+  project      = google_project.casper_project.project_id·
+  display_name = \&quot;Casper Email Alert Channel\&quot;·
+  type         = \&quot;email\&quot;···
+  labels = {·
+    email_address = var.alert_email·
+  }·
+}···
+resource \&quot;google_monitoring_alert_policy\&quot; \&quot;high_error_rate\&quot; {·
+  project      = google_project.casper_project.project_id·
+  display_name = \&quot;Casper - High Error Rate Alert\&quot;·
+  combiner     = \&quot;OR\&quot;···
+  conditions {·
+    display_name = \&quot;High Error Rate\&quot;···
+    condition_threshold {·
+      filter     = \&quot;resource.type = \\\&quot;global\\\&quot; AND metric.type = \\\&quot;serviceruntime.googleapis.com/api/request_count\\\&quot;\&quot;·
+      duration   = \&quot;300s\&quot;·
+      comparison = \&quot;COMPARISON_GT\&quot;·
+      threshold_value = 0.05···
+      aggregations {·
+        alignment_period     = \&quot;300s\&quot;·
+        per_series_aligner   = \&quot;ALIGN_FRACTION_TRUE\&quot;·
+        cross_series_reducer = \&quot;REDUCE_MEAN\&quot;·
+      }···
+      trigger {·
+        count = 1·
+      }·
+    }·
+  }···
+  notification_channels = length(google_monitoring_notification_channel.email_alert) &gt; 0 ? [google_monitoring_notification_channel.email_alert[0].name] : []···
+  user_labels = local.common_labels·
+}···
+resource \&quot;google_monitoring_alert_policy\&quot; \&quot;high_latency\&quot; {·
+  project      = google_project.casper_project.project_id·
+  display_name = \&quot;Casper - High API Latency Alert\&quot;·
+  combiner     = \&quot;OR\&quot;···
+  conditions {·
+    display_name = \&quot;High API Latency\&quot;···
+    condition_threshold {·
+      filter     = \&quot;resource.type = \\\&quot;global\\\&quot; AND metric.type = \\\&quot;serviceruntime.googleapis.com/api/request_latencies\\\&quot;\&quot;·
+      duration   = \&quot;300s\&quot;·
+      comparison = \&quot;COMPARISON_GT\&quot;·
+      threshold_value = 500···
+      aggregations {·
+        alignment_period     = \&quot;300s\&quot;·
+        per_series_aligner   = \&quot;ALIGN_PERCENTILE_95\&quot;·
+        cross_series_reducer = \&quot;REDUCE_MEAN\&quot;·
+      }···
+      trigger {·
+        count = 1·
+      }·
+    }·
+  }···
+  notification_channels = length(google_monitoring_notification_channel.email_alert) &gt; 0 ? [google_monitoring_notification_channel.email_alert[0].name] : []···
+  user_labels = local.common_labels·
+}···
+# -----------------------------------------------------------------------·
+# Cloud Monitoring - Custom Dashboard·
+# -----------------------------------------------------------------------···
+resource \&quot;google_monitoring_dashboard\&quot; \&quot;casper_dashboard\&quot; {·
+  project = google_project.casper_project.project_id···
+  dashboard_json = jsonencode({·
+    displayName = \&quot;Casper AI Assistant - Overview\&quot;·
+    labels      = local.common_labels·
+    gridLayout = {·
+      columns = 2·
+      widgets = [·
+        {·
+          title = \&quot;API Request Count\&quot;·
+          xyChart = {·
+            dataSets = [{·
+              timeSeriesQuery = {·
+                timeSeriesFilter = {·
+                  filter = \&quot;resource.type=\\\&quot;global\\\&quot; metric.type=\\\&quot;serviceruntime.googleapis.com/api/request_count\\\&quot;\&quot;·
+                  aggregation = {·
+                    alignmentPeriod    = \&quot;300s\&quot;·
+                    perSeriesAligner   = \&quot;ALIGN_RATE\&quot;·
+                    crossSeriesReducer = \&quot;REDUCE_SUM\&quot;·
+                  }·
+                }·
+              }·
+            }]·
+            chartOptions = {·
+              mode = \&quot;COLOR\&quot;·
+            }·
+          }·
+        },·
+        {·
+          title = \&quot;API Latency (p95)\&quot;·
+          xyChart = {·
+            dataSets = [{·
+              timeSeriesQuery = {·
+                timeSeriesFilter = {·
+                  filter = \&quot;resource.type=\\\&quot;global\\\&quot; metric.type=\\\&quot;serviceruntime.googleapis.com/api/request_latencies\\\&quot;\&quot;·
+                  aggregation = {·
+                    alignmentPeriod    = \&quot;300s\&quot;·
+                    perSeriesAligner   = \&quot;ALIGN_PERCENTILE_95\&quot;·
+                    crossSeriesReducer = \&quot;REDUCE_MEAN\&quot;·
+                  }·
+                }·
+              }·
+            }]·
+            chartOptions = {·
+              mode = \&quot;COLOR\&quot;·
+            }·
+          }·
+        },·
+        {·
+          title = \&quot;Budget Status\&quot;·
+          xyChart = {·
+            dataSets = [{·
+              timeSeriesQuery = {·
+                timeSeriesFilter = {·
+                  filter = \&quot;resource.type=\\\&quot;billing_account\\\&quot; metric.type=\\\&quot;billing.googleapis.com/budget/alert\\\&quot;\&quot;·
+                  aggregation = {·
+                    alignmentPeriod    = \&quot;60s\&quot;·
+                    perSeriesAligner   = \&quot;ALIGN_MEAN\&quot;·
+                    crossSeriesReducer = \&quot;REDUCE_LAST\&quot;·
+                  }·
+                }·
+              }·
+            }]·
+            chartOptions = {·
+              mode = \&quot;COLOR\&quot;·
+            }·
+          }·
+        },·
+        {·
+          title = \&quot;Error Rate\&quot;·
+          xyChart = {·
+            dataSets = [{·
+              timeSeriesQuery = {·
+                timeSeriesFilter = {·
+                  filter = \&quot;resource.type=\\\&quot;global\\\&quot; metric.type=\\\&quot;serviceruntime.googleapis.com/api/request_count\\\&quot; metric.label.response_code!=\\\&quot;0\\\&quot;\&quot;·
+                  aggregation = {·
+                    alignmentPeriod    = \&quot;300s\&quot;·
+                    perSeriesAligner   = \&quot;ALIGN_RATE\&quot;·
+                    crossSeriesReducer = \&quot;REDUCE_SUM\&quot;·
+                  }·
+                }·
+              }·
+            }]·
+            chartOptions = {·
+              mode = \&quot;COLOR\&quot;·
+            }·
+          }·
+        }·
+      ]·
+    }·
+  })·
+}···
+# -----------------------------------------------------------------------·
+# Outputs moved to outputs.tf to avoid duplication·
+# -----------------------------------------------------------------------·
+&quot;
+    at Object.&lt;anonymous&gt; (C:\Users\shash\Documents\Casper\tests\terraform\terraform-validation.test.ts:138:22)
+    at Promise.then.completed (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:298:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:231:10)
+    at _callCircusTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:316:40)
+    at _runTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:252:3)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:126:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at run (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:71:3)
+    at runAndTransformResultsToJestFormat (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapterInit.js:122:21)
+    at jestAdapter (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapter.js:79:19)
+    at runTestInternal (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:367:16)
+    at runTest (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:444:34)</failure>
+    </testcase>
+    <testcase classname="Terraform Validation › Root Configuration" name="should define required variables" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › Root Configuration" name="should output key resource IDs" time="0">
+      <failure>Error: expect(received).toContain(expected) // indexOf
+
+Expected substring: &quot;key_ring_ids&quot;
+Received string:    &quot;# Casper AI Personal Assistant - GCP Project Setup·
+# Outputs Configuration···
+output \&quot;project_id\&quot; {·
+  description = \&quot;The GCP project ID\&quot;·
+  value       = google_project.casper_project.project_id·
+}···
+output \&quot;project_number\&quot; {·
+  description = \&quot;The GCP project number\&quot;·
+  value       = google_project.casper_project.number·
+}···
+output \&quot;project_name\&quot; {·
+  description = \&quot;The GCP project name\&quot;·
+  value       = google_project.casper_project.name·
+}···
+output \&quot;enabled_apis\&quot; {·
+  description = \&quot;List of enabled APIs\&quot;·
+  value       = [for api in google_project_service.casper_apis : api.service]·
+}···
+output \&quot;billing_budget_id\&quot; {·
+  description = \&quot;The billing budget ID\&quot;·
+  value       = google_billing_budget.casper_budget.name·
+}···
+output \&quot;monitoring_dashboard_url\&quot; {·
+  description = \&quot;URL to the Cloud Monitoring dashboard\&quot;·
+  value       = \&quot;https://console.cloud.google.com/monitoring/dashboards/resource/global/${google_project.casper_project.project_id}?project=${google_project.casper_project.project_id}\&quot;·
+}···
+output \&quot;pubsub_topic\&quot; {·
+  description = \&quot;Pub/Sub topic for billing alerts\&quot;·
+  value       = google_pubsub_topic.billing_alerts.id·
+}···
+output \&quot;notification_channel\&quot; {·
+  description = \&quot;Monitoring notification channel name\&quot;·
+  value       = length(google_monitoring_notification_channel.email_alert) &gt; 0 ? google_monitoring_notification_channel.email_alert[0].name : \&quot;Not configured\&quot;·
+}···
+# -----------------------------------------------------------------------·
+# IAM Outputs (from module)·
+# -----------------------------------------------------------------------···
+output \&quot;service_accounts\&quot; {·
+  description = \&quot;Map of created service accounts with their emails and unique IDs\&quot;·
+  value       = module.iam.service_accounts·
+}···
+output \&quot;service_account_emails\&quot; {·
+  description = \&quot;List of all service account emails\&quot;·
+  value       = module.iam.service_account_emails·
+}···
+output \&quot;custom_iam_roles\&quot; {·
+  description = \&quot;Map of created custom IAM roles\&quot;·
+  value       = module.iam.custom_roles·
+}···
+output \&quot;audit_log_topic\&quot; {·
+  description = \&quot;The Pub/Sub topic for audit log exports\&quot;·
+  value       = module.iam.audit_log_topic·
+}···
+output \&quot;security_metrics\&quot; {·
+  description = \&quot;Security-related log-based metrics for monitoring\&quot;·
+  value       = module.iam.security_metrics·
+}···
+output \&quot;key_rotation_enabled\&quot; {·
+  description = \&quot;Whether service account key rotation is enabled\&quot;·
+  value       = module.iam.key_rotation_enabled·
+}···
+# -----------------------------------------------------------------------·
+# KMS Outputs (from module)·
+# -----------------------------------------------------------------------···
+output \&quot;kms_key_rings\&quot; {·
+  description = \&quot;Map of created KMS key rings\&quot;·
+  value       = module.kms.key_rings·
+}···
+output \&quot;kms_crypto_keys\&quot; {·
+  description = \&quot;Map of created KMS crypto keys\&quot;·
+  value       = module.kms.crypto_keys·
+}···
+output \&quot;kms_crypto_key_ids\&quot; {·
+  description = \&quot;Map of KMS crypto key IDs\&quot;·
+  value       = module.kms.crypto_key_ids·
+}···
+output \&quot;kms_dek_kek_id\&quot; {·
+  description = \&quot;The ID of the DEK Key Encryption Key\&quot;·
+  value       = module.kms.dek_kek_id·
+}···
+output \&quot;kms_key_rotation_enabled\&quot; {·
+  description = \&quot;Whether KMS key rotation is enabled\&quot;·
+  value       = module.kms.key_rotation_enabled·
+}···
+output \&quot;kms_envelope_encryption_enabled\&quot; {·
+  description = \&quot;Whether envelope encryption is enabled\&quot;·
+  value       = module.kms.envelope_encryption_enabled·
+}···
+output \&quot;kms_security_metrics\&quot; {·
+  description = \&quot;KMS security-related log-based metrics\&quot;·
+  value       = module.kms.security_metrics·
+}···
+# -----------------------------------------------------------------------·
+# Secret Manager Outputs (from module)·
+# -----------------------------------------------------------------------···
+output \&quot;secrets\&quot; {·
+  description = \&quot;Map of created secrets\&quot;·
+  value       = module.secrets.secrets·
+}···
+output \&quot;secret_ids\&quot; {·
+  description = \&quot;Map of secret IDs\&quot;·
+  value       = module.secrets.secret_ids·
+}···
+output \&quot;secret_rotation_enabled\&quot; {·
+  description = \&quot;Whether secret rotation is enabled\&quot;·
+  value       = module.secrets.rotation_enabled·
+}···
+output \&quot;secret_security_metrics\&quot; {·
+  description = \&quot;Secret Manager security-related log-based metrics\&quot;·
+  value       = module.secrets.security_metrics·
+}···
+# -----------------------------------------------------------------------·
+# Bigtable Outputs (from module)·
+# -----------------------------------------------------------------------···
+# Bigtable outputs - REMOVED·
+# Bigtable has been removed to reduce costs ($468/month savings)·
+# All time-series data is now stored in Firestore&quot;
+    at Object.&lt;anonymous&gt; (C:\Users\shash\Documents\Casper\tests\terraform\terraform-validation.test.ts:148:25)
+    at Promise.then.completed (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:298:28)
+    at new Promise (&lt;anonymous&gt;)
+    at callAsyncCircusFn (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\utils.js:231:10)
+    at _callCircusTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:316:40)
+    at _runTest (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:252:3)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:126:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at _runTestsForDescribeBlock (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:121:9)
+    at run (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\run.js:71:3)
+    at runAndTransformResultsToJestFormat (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapterInit.js:122:21)
+    at jestAdapter (C:\Users\shash\Documents\Casper\tests\node_modules\jest-circus\build\legacy-code-todo-rewrite\jestAdapter.js:79:19)
+    at runTestInternal (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:367:16)
+    at runTest (c:\Users\shash\Documents\Casper\tests\node_modules\jest-runner\build\runTest.js:444:34)</failure>
+    </testcase>
+    <testcase classname="Terraform Validation › Root Configuration" name="should output secret resource IDs" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › Provider Configuration" name="should configure Google provider" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › Provider Configuration" name="should set required provider version" time="0.001">
+    </testcase>
+    <testcase classname="Terraform Validation › File Structure" name="should have README.md" time="0">
+    </testcase>
+    <testcase classname="Terraform Validation › File Structure" name="should have .gitignore" time="0.001">
+    </testcase>
+    <testcase classname="Terraform Validation › File Structure" name="should have terraform.tfvars.example" time="0">
+    </testcase>
+  </testsuite>
+</testsuites>

@@ -1,0 +1,32 @@
+{
+  "name": "@casper/users",
+  "version": "1.0.0",
+  "description": "Casper User Management System - Authentication, profiles, subscriptions, GDPR compliance, and audit logging",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "clean": "rm -rf dist",
+    "lint": "eslint src/users/**/*.ts",
+    "test": "jest --config ../../tests/jest.config.js"
+  },
+  "keywords": [
+    "casper",
+    "user-management",
+    "authentication",
+    "gdpr",
+    "subscription",
+    "audit-logging"
+  ],
+  "author": "Casper Team",
+  "license": "UNLICENSED",
+  "private": true,
+  "dependencies": {
+    "@google-cloud/firestore": "^7.0.0",
+    "jsonwebtoken": "^9.0.0"
+  },
+  "devDependencies": {
+    "@types/jsonwebtoken": "^9.0.0",
+    "typescript": "^5.0.0"
+  }
+}

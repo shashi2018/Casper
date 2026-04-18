@@ -1,0 +1,247 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Casper Financial Data Collection Schema",
+  "description": "Schema for the financial_data collection in Casper Firestore database",
+  "type": "object",
+  "required": ["userId", "createdAt", "updatedAt"],
+  "properties": {
+    "userId": {
+      "type": "string",
+      "description": "Reference to the user document ID",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Record creation timestamp"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Last update timestamp"
+    },
+    "accounts": {
+      "type": "object",
+      "description": "Financial accounts (stored as subcollection reference)",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["provider", "accountType", "lastUpdated"],
+        "properties": {
+          "provider": {
+            "type": "string",
+            "description": "Data provider (plaid, yodlee, manual)",
+            "enum": ["plaid", "yodlee", "manual", "other"]
+          },
+          "accountType": {
+            "type": "string",
+            "description": "Type of financial account",
+            "enum": ["checking", "savings", "credit", "investment", "loan", "mortgage", "other"]
+          },
+          "institutionName": {
+            "type": "string",
+            "description": "Name of the financial institution",
+            "maxLength": 200
+          },
+          "accountName": {
+            "type": "string",
+            "description": "User-defined account name",
+            "maxLength": 100
+          },
+          "maskedNumber": {
+            "type": "string",
+            "description": "Last 4 digits of account number",
+            "pattern": "^\\*{0,12}[0-9]{4}$"
+          },
+          "balance": {
+            "type": "object",
+            "description": "Account balance information (encrypted)",
+            "properties": {
+              "current": { "type": "number" },
+              "available": { "type": "number" },
+              "limit": { "type": "number" },
+              "currency": { "type": "string", "maxLength": 3 }
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": ["active", "inactive", "error", "disconnected"],
+            "default": "active"
+          },
+          "lastUpdated": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "subcollections": {
+    "transactions": {
+      "description": "Financial transactions subcollection",
+      "documentSchema": {
+        "type": "object",
+        "required": ["accountId", "amount", "date", "status"],
+        "properties": {
+          "accountId": {
+            "type": "string",
+            "description": "Reference to parent account"
+          },
+          "transactionId": {
+            "type": "string",
+            "description": "Unique transaction ID from provider",
+            "maxLength": 100
+          },
+          "amount": {
+            "type": "number",
+            "description": "Transaction amount (positive for credits, negative for debits)"
+          },
+          "currency": {
+            "type": "string",
+            "description": "Currency code (ISO 4217)",
+            "maxLength": 3,
+            "default": "USD"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Transaction date"
+          },
+          "postedDate": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Date transaction was posted"
+          },
+          "merchant": {
+            "type": "string",
+            "description": "Merchant name",
+            "maxLength": 200
+          },
+          "category": {
+            "type": "string",
+            "description": "Transaction category",
+            "maxLength": 100
+          },
+          "subcategory": {
+            "type": "string",
+            "description": "Transaction subcategory",
+            "maxLength": 100
+          },
+          "type": {
+            "type": "string",
+            "enum": ["purchase", "withdrawal", "deposit", "transfer", "fee", "refund", "payment", "other"]
+          },
+          "status": {
+            "type": "string",
+            "enum": ["pending", "posted", "cancelled", "failed"],
+            "default": "posted"
+          },
+          "description": {
+            "type": "string",
+            "description": "Transaction description",
+            "maxLength": 500
+          },
+          "tags": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "User-assigned tags"
+          },
+          "notes": {
+            "type": "string",
+            "description": "User notes",
+            "maxLength": 1000
+          },
+          "isRecurring": {
+            "type": "boolean",
+            "description": "Whether this is a recurring transaction",
+            "default": false
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "indexes": [
+        { "fields": ["accountId", "date"], "order": ["asc", "desc"] },
+        { "fields": ["accountId", "category"] },
+        { "fields": ["accountId", "status"] },
+        { "fields": ["accountId", "type"] },
+        { "fields": ["date"], "order": ["desc"] },
+        { "fields": ["category", "amount"] },
+        { "fields": ["accountId", "isRecurring"] }
+      ]
+    },
+    "budgets": {
+      "description": "Budget configuration subcollection",
+      "documentSchema": {
+        "type": "object",
+        "required": ["name", "period", "amount", "currency"],
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "Budget name",
+            "maxLength": 100
+          },
+          "category": {
+            "type": "string",
+            "description": "Budget category",
+            "maxLength": 100
+          },
+          "period": {
+            "type": "string",
+            "enum": ["weekly", "monthly", "quarterly", "yearly"]
+          },
+          "amount": {
+            "type": "number",
+            "description": "Budget limit amount",
+            "minimum": 0
+          },
+          "currency": {
+            "type": "string",
+            "maxLength": 3,
+            "default": "USD"
+          },
+          "startDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "endDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "alerts": {
+            "type": "object",
+            "properties": {
+              "thresholds": {
+                "type": "array",
+                "items": { "type": "number", "minimum": 0, "maximum": 100 }
+              },
+              "enabled": { "type": "boolean", "default": true }
+            }
+          },
+          "isActive": {
+            "type": "boolean",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "indexes": [
+        { "fields": ["category", "period"] },
+        { "fields": ["isActive", "period"] },
+        { "fields": ["startDate", "endDate"] }
+      ]
+    }
+  },
+  "indexes": [
+    { "fields": ["userId"] },
+    { "fields": ["userId", "updatedAt"], "order": ["asc", "desc"] }
+  ]
+}

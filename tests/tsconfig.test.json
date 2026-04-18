@@ -1,0 +1,33 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "noEmit": true,
+    "strict": true,
+    "types": ["jest", "node"],
+    "baseUrl": ".",
+    "paths": {
+      "@casper/encryption/*": ["../src/utils/encryption/*"],
+      "@casper/secrets/*": ["../src/utils/secrets/*"],
+      "@casper/bot/*": ["../src/bot/*"],
+      "@casper/users/*": ["../src/users/*"],
+      "@casper/pipelines/*": ["../src/pipelines/*"],
+      "@casper/travel/*": ["../src/travel/*"],
+      "@casper/financial/*": ["../src/financial/*"],
+      "@casper/health/*": ["../src/health/*"],
+      "@casper/ml/*": ["../src/ml/*"],
+      "@casper/recommendations/*": ["../src/recommendations/*"],
+      "@/": ["../src/*"]
+    }
+  },
+  "include": [
+    "**/*.ts",
+    "**/*.tsx",
+    "setup.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "coverage"
+  ]
+}

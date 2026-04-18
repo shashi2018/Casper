@@ -1,0 +1,286 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Casper Health Data Collection Schema",
+  "description": "Schema for the health_data collection in Casper Firestore database",
+  "type": "object",
+  "required": ["userId", "createdAt", "updatedAt"],
+  "properties": {
+    "userId": {
+      "type": "string",
+      "description": "Reference to the user document ID",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Record creation timestamp"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Last update timestamp"
+    },
+    "profile": {
+      "type": "object",
+      "description": "User health profile information",
+      "properties": {
+        "age": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 150
+        },
+        "gender": {
+          "type": "string",
+          "enum": ["male", "female", "other", "prefer_not_to_say"]
+        },
+        "height": {
+          "type": "object",
+          "properties": {
+            "value": { "type": "number", "minimum": 0 },
+            "unit": { "type": "string", "enum": ["cm", "in"], "default": "cm" }
+          }
+        },
+        "weight": {
+          "type": "object",
+          "properties": {
+            "value": { "type": "number", "minimum": 0 },
+            "unit": { "type": "string", "enum": ["kg", "lb"], "default": "kg" }
+          }
+        },
+        "goals": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "enum": ["weight_loss", "weight_gain", "muscle_gain", "endurance", "flexibility", "general_health"]
+          }
+        },
+        "activityLevel": {
+          "type": "string",
+          "enum": ["sedentary", "light", "moderate", "active", "very_active"],
+          "default": "moderate"
+        },
+        "dietaryRestrictions": {
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "allergies": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "subcollections": {
+    "activities": {
+      "description": "Physical activities subcollection",
+      "documentSchema": {
+        "type": "object",
+        "required": ["type", "duration", "date"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "description": "Activity type",
+            "maxLength": 100
+          },
+          "category": {
+            "type": "string",
+            "enum": ["cardio", "strength", "flexibility", "sports", "daily_activity", "other"],
+            "description": "Activity category"
+          },
+          "duration": {
+            "type": "integer",
+            "description": "Duration in minutes",
+            "minimum": 1
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Activity date and time"
+          },
+          "calories": {
+            "type": "integer",
+            "description": "Estimated calories burned",
+            "minimum": 0
+          },
+          "distance": {
+            "type": "object",
+            "properties": {
+              "value": { "type": "number", "minimum": 0 },
+              "unit": { "type": "string", "enum": ["km", "mi", "m", "ft"], "default": "km" }
+            }
+          },
+          "intensity": {
+            "type": "string",
+            "enum": ["low", "moderate", "high", "very_high"],
+            "default": "moderate"
+          },
+          "heartRate": {
+            "type": "object",
+            "properties": {
+              "average": { "type": "integer", "minimum": 0 },
+              "max": { "type": "integer", "minimum": 0 },
+              "min": { "type": "integer", "minimum": 0 }
+            }
+          },
+          "notes": {
+            "type": "string",
+            "description": "Activity notes",
+            "maxLength": 500
+          },
+          "source": {
+            "type": "string",
+            "enum": ["manual", "fitbit", "apple_health", "google_fit", "garmin", "other"],
+            "default": "manual"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "indexes": [
+        { "fields": ["userId", "date"], "order": ["asc", "desc"] },
+        { "fields": ["type", "date"], "order": ["asc", "desc"] },
+        { "fields": ["category", "date"], "order": ["asc", "desc"] },
+        { "fields": ["date"], "order": ["desc"] },
+        { "fields": ["source"] }
+      ]
+    },
+    "meals": {
+      "description": "Meal tracking subcollection",
+      "documentSchema": {
+        "type": "object",
+        "required": ["date", "mealType"],
+        "properties": {
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Meal date and time"
+          },
+          "mealType": {
+            "type": "string",
+            "enum": ["breakfast", "lunch", "dinner", "snack", "other"]
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "name": { "type": "string", "maxLength": 200 },
+                "quantity": { "type": "number", "minimum": 0 },
+                "unit": { "type": "string" },
+                "calories": { "type": "integer", "minimum": 0 },
+                "protein": { "type": "number", "minimum": 0 },
+                "carbs": { "type": "number", "minimum": 0 },
+                "fat": { "type": "number", "minimum": 0 },
+                "fiber": { "type": "number", "minimum": 0 }
+              }
+            }
+          },
+          "totalCalories": {
+            "type": "integer",
+            "description": "Total calories for the meal",
+            "minimum": 0
+          },
+          "totalProtein": {
+            "type": "number",
+            "description": "Total protein in grams",
+            "minimum": 0
+          },
+          "totalCarbs": {
+            "type": "number",
+            "description": "Total carbohydrates in grams",
+            "minimum": 0
+          },
+          "totalFat": {
+            "type": "number",
+            "description": "Total fat in grams",
+            "minimum": 0
+          },
+          "waterIntake": {
+            "type": "object",
+            "properties": {
+              "value": { "type": "number", "minimum": 0 },
+              "unit": { "type": "string", "enum": ["ml", "oz", "cups"], "default": "ml" }
+            }
+          },
+          "notes": {
+            "type": "string",
+            "description": "Meal notes",
+            "maxLength": 500
+          },
+          "source": {
+            "type": "string",
+            "enum": ["manual", "photo", "barcode", "import"],
+            "default": "manual"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "indexes": [
+        { "fields": ["userId", "date"], "order": ["asc", "desc"] },
+        { "fields": ["mealType", "date"], "order": ["asc", "desc"] },
+        { "fields": ["date"], "order": ["desc"] },
+        { "fields": ["source"] }
+      ]
+    },
+    "metrics": {
+      "description": "Health metrics subcollection",
+      "documentSchema": {
+        "type": "object",
+        "required": ["type", "value", "date"],
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": ["weight", "blood_pressure", "heart_rate", "sleep", "steps", "blood_glucose", "cholesterol", "body_fat", "hydration", "stress", "mood", "other"],
+            "description": "Metric type"
+          },
+          "value": {
+            "type": "number",
+            "description": "Metric value"
+          },
+          "unit": {
+            "type": "string",
+            "description": "Metric unit"
+          },
+          "date": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Measurement date"
+          },
+          "notes": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "source": {
+            "type": "string",
+            "enum": ["manual", "device", "app", "lab"],
+            "default": "manual"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "indexes": [
+        { "fields": ["userId", "type", "date"], "order": ["asc", "asc", "desc"] },
+        { "fields": ["type", "date"], "order": ["asc", "desc"] },
+        { "fields": ["date"], "order": ["desc"] },
+        { "fields": ["source"] }
+      ]
+    }
+  },
+  "indexes": [
+    { "fields": ["userId"] },
+    { "fields": ["userId", "updatedAt"], "order": ["asc", "desc"] }
+  ]
+}

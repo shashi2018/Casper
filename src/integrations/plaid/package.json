@@ -1,0 +1,43 @@
+{
+  "name": "@casper/integrations/plaid",
+  "version": "1.0.0",
+  "description": "Plaid integration service for Casper - secure financial data management with bank account linking, transaction sync, and balance monitoring",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "clean": "rm -rf dist",
+    "lint": "eslint src --ext .ts",
+    "test": "jest --config ../../tests/jest.config.js"
+  },
+  "keywords": [
+    "casper",
+    "plaid",
+    "banking",
+    "financial",
+    "integration",
+    "encryption",
+    "kms"
+  ],
+  "author": "Casper Team",
+  "license": "MIT",
+  "dependencies": {
+    "plaid": "^23.0.0"
+  },
+  "peerDependencies": {
+    "@google-cloud/kms": "^4.0.0",
+    "typescript": "^5.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/casper-app/casper.git",
+    "directory": "src/integrations/plaid"
+  }
+}

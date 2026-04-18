@@ -1,0 +1,25 @@
+{
+  "name": "@casper/google-integration",
+  "version": "1.0.0",
+  "description": "Google OAuth 2.0 integration for Casper - Gmail and Calendar API services",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "tsc",
+    "test": "jest",
+    "lint": "eslint src/integrations/google/**/*.ts"
+  },
+  "dependencies": {
+    "winston": "^3.11.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.3.0",
+    "jest": "^29.7.0",
+    "ts-jest": "^29.1.0",
+    "@types/jest": "^29.5.0"
+  },
+  "peerDependencies": {
+    "@google-cloud/firestore": "^7.0.0"
+  }
+}

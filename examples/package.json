@@ -1,0 +1,39 @@
+{
+  "name": "@casper/encryption-examples",
+  "version": "1.0.0",
+  "description": "Application integration examples for Casper Cloud KMS and Secret Manager utilities",
+  "private": true,
+  "scripts": {
+    "example:user-data": "ts-node examples/encryption/user-data-example.ts",
+    "example:financial": "ts-node examples/encryption/financial-data-example.ts",
+    "example:api-key": "ts-node examples/encryption/api-key-example.ts",
+    "example:database": "ts-node examples/encryption/database-example.ts",
+    "example:microservice": "ts-node examples/encryption/microservice-example.ts",
+    "example:express": "ts-node examples/patterns/express-middleware.ts",
+    "example:error-handling": "ts-node examples/patterns/error-handling-recovery.ts",
+    "example:use-cases": "ts-node examples/use-cases/common-scenarios.ts",
+    "all-examples": "npm run example:user-data && npm run example:financial && npm run example:api-key && npm run example:database && npm run example:microservice && npm run example:express && npm run example:error-handling && npm run example:use-cases"
+  },
+  "dependencies": {
+    "@casper/encryption": "file:../src/utils/encryption",
+    "@casper/secrets": "file:../src/utils/secrets"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0",
+    "ts-node": "^10.9.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "encryption",
+    "kms",
+    "secret-manager",
+    "google-cloud",
+    "security",
+    "casper"
+  ],
+  "author": "Casper Team",
+  "license": "UNLICENSED"
+}

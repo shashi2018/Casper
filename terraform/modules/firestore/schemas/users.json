@@ -1,0 +1,192 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Casper Users Collection Schema",
+  "description": "Schema for the users collection in Casper Firestore database",
+  "type": "object",
+  "required": ["telegramId", "createdAt", "lastActivity", "isBlocked"],
+  "properties": {
+    "telegramId": {
+      "type": "string",
+      "description": "Unique Telegram user ID",
+      "minLength": 1,
+      "maxLength": 50,
+      "pattern": "^[0-9]+$"
+    },
+    "firstName": {
+      "type": "string",
+      "description": "User's first name",
+      "minLength": 1,
+      "maxLength": 100
+    },
+    "lastName": {
+      "type": "string",
+      "description": "User's last name (optional)",
+      "maxLength": 100
+    },
+    "username": {
+      "type": "string",
+      "description": "Telegram username (optional)",
+      "maxLength": 100,
+      "pattern": "^[a-zA-Z0-9_]{5,32}$"
+    },
+    "languageCode": {
+      "type": "string",
+      "description": "User's preferred language code (ISO 639-1)",
+      "maxLength": 10,
+      "default": "en"
+    },
+    "timezone": {
+      "type": "string",
+      "description": "User's timezone (IANA timezone format)",
+      "maxLength": 50,
+      "default": "UTC"
+    },
+    "email": {
+      "type": "string",
+      "description": "User's email address (encrypted)",
+      "maxLength": 255
+    },
+    "phone": {
+      "type": "string",
+      "description": "User's phone number (encrypted)",
+      "maxLength": 50
+    },
+    "createdAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Account creation timestamp"
+    },
+    "updatedAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Last update timestamp"
+    },
+    "lastActivity": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Last user activity timestamp"
+    },
+    "isBlocked": {
+      "type": "boolean",
+      "description": "Whether the user is blocked",
+      "default": false
+    },
+    "subscriptionTier": {
+      "type": "string",
+      "description": "User's subscription tier",
+      "enum": ["free", "premium", "enterprise"],
+      "default": "free"
+    },
+    "preferences": {
+      "type": "object",
+      "description": "User preferences and settings",
+      "properties": {
+        "notifications": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean", "default": true },
+            "quietHours": {
+              "type": "object",
+              "properties": {
+                "start": { "type": "string", "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$" },
+                "end": { "type": "string", "pattern": "^([01]?[0-9]|2[0-3]):[0-5][0-9]$" }
+              }
+            },
+            "categories": {
+              "type": "array",
+              "items": { "type": "string" },
+              "default": ["financial", "health", "travel", "news"]
+            }
+          }
+        },
+        "currency": {
+          "type": "string",
+          "description": "Preferred currency code (ISO 4217)",
+          "default": "USD",
+          "maxLength": 3
+        },
+        "language": {
+          "type": "string",
+          "description": "Preferred language for responses",
+          "default": "en"
+        },
+        "theme": {
+          "type": "string",
+          "enum": ["light", "dark", "auto"],
+          "default": "auto"
+        }
+      }
+    },
+    "integrations": {
+      "type": "object",
+      "description": "Third-party integration status",
+      "properties": {
+        "gmail": {
+          "type": "object",
+          "properties": {
+            "status": { "type": "string", "enum": ["connected", "disconnected", "error"] },
+            "lastSync": { "type": "string", "format": "date-time" },
+            "email": { "type": "string" }
+          }
+        },
+        "calendar": {
+          "type": "object",
+          "properties": {
+            "status": { "type": "string", "enum": ["connected", "disconnected", "error"] },
+            "lastSync": { "type": "string", "format": "date-time" }
+          }
+        },
+        "banking": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string", "enum": ["plaid", "yodlee"] },
+            "status": { "type": "string", "enum": ["connected", "disconnected", "error"] },
+            "lastSync": { "type": "string", "format": "date-time" },
+            "itemIds": { "type": "array", "items": { "type": "string" } }
+          }
+        },
+        "health": {
+          "type": "object",
+          "properties": {
+            "provider": { "type": "string" },
+            "status": { "type": "string", "enum": ["connected", "disconnected", "error"] },
+            "lastSync": { "type": "string", "format": "date-time" }
+          }
+        }
+      }
+    },
+    "metadata": {
+      "type": "object",
+      "description": "Additional metadata",
+      "properties": {
+        "source": { "type": "string", "default": "telegram" },
+        "referralCode": { "type": "string" },
+        "tags": { "type": "array", "items": { "type": "string" } }
+      }
+    }
+  },
+  "additionalProperties": false,
+  "indexes": [
+    {
+      "name": "telegramId_unique",
+      "fields": ["telegramId"],
+      "unique": true
+    },
+    {
+      "name": "subscription_tier",
+      "fields": ["subscriptionTier"]
+    },
+    {
+      "name": "created_at",
+      "fields": ["createdAt"]
+    },
+    {
+      "name": "last_activity",
+      "fields": ["lastActivity"]
+    },
+    {
+      "name": "is_blocked",
+      "fields": ["isBlocked"]
+    }
+  ]
+}

@@ -1,0 +1,213 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Casper System Data Collection Schema",
+  "description": "Schema for the system_data collection in Casper Firestore database",
+  "type": "object",
+  "required": ["type", "timestamp"],
+  "properties": {
+    "type": {
+      "type": "string",
+      "description": "Type of system data entry",
+      "enum": ["log", "analytics", "error", "audit", "performance"]
+    },
+    "timestamp": {
+      "type": "string",
+      "format": "date-time",
+      "description": "Event timestamp"
+    },
+    "source": {
+      "type": "string",
+      "description": "Source of the system data",
+      "enum": ["telegram_bot", "api", "webhook", "scheduler", "cloud_function", "cloud_run", "gke", "other"]
+    },
+    "environment": {
+      "type": "string",
+      "description": "Deployment environment",
+      "enum": ["development", "staging", "production"],
+      "default": "production"
+    }
+  },
+  "additionalProperties": false,
+  "subcollections": {
+    "logs": {
+      "description": "System logs subcollection",
+      "documentSchema": {
+        "type": "object",
+        "required": ["level", "message", "timestamp"],
+        "properties": {
+          "level": {
+            "type": "string",
+            "enum": ["debug", "info", "warn", "error", "fatal"],
+            "description": "Log level"
+          },
+          "message": {
+            "type": "string",
+            "description": "Log message",
+            "maxLength": 5000
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Log timestamp"
+          },
+          "service": {
+            "type": "string",
+            "description": "Service name that generated the log"
+          },
+          "userId": {
+            "type": "string",
+            "description": "Associated user ID (if applicable)"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Request ID for tracing"
+          },
+          "traceId": {
+            "type": "string",
+            "description": "Distributed trace ID"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "indexes": [
+        { "fields": ["level", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["service", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["userId", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["timestamp"], "order": ["desc"] }
+      ]
+    },
+    "analytics": {
+      "description": "Analytics events subcollection",
+      "documentSchema": {
+        "type": "object",
+        "required": ["event", "timestamp"],
+        "properties": {
+          "event": {
+            "type": "string",
+            "description": "Event name",
+            "maxLength": 100
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Event timestamp"
+          },
+          "userId": {
+            "type": "string",
+            "description": "User ID (if applicable)"
+          },
+          "sessionId": {
+            "type": "string",
+            "description": "Session ID"
+          },
+          "category": {
+            "type": "string",
+            "enum": ["user_action", "command", "feature_usage", "error", "performance", "integration"],
+            "description": "Event category"
+          },
+          "properties": {
+            "type": "object",
+            "additionalProperties": true,
+            "description": "Event-specific properties"
+          },
+          "duration": {
+            "type": "number",
+            "description": "Event duration in milliseconds",
+            "minimum": 0
+          },
+          "platform": {
+            "type": "string",
+            "enum": ["telegram", "web", "mobile", "api"],
+            "description": "Platform where event occurred"
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "indexes": [
+        { "fields": ["event", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["category", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["userId", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["platform", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["timestamp"], "order": ["desc"] }
+      ]
+    },
+    "errors": {
+      "description": "Error tracking subcollection",
+      "documentSchema": {
+        "type": "object",
+        "required": ["errorType", "message", "timestamp"],
+        "properties": {
+          "errorType": {
+            "type": "string",
+            "description": "Type of error",
+            "maxLength": 100
+          },
+          "message": {
+            "type": "string",
+            "description": "Error message",
+            "maxLength": 2000
+          },
+          "timestamp": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Error timestamp"
+          },
+          "userId": {
+            "type": "string",
+            "description": "Affected user ID (if applicable)"
+          },
+          "stackTrace": {
+            "type": "string",
+            "description": "Error stack trace",
+            "maxLength": 10000
+          },
+          "service": {
+            "type": "string",
+            "description": "Service where error occurred"
+          },
+          "requestId": {
+            "type": "string",
+            "description": "Request ID for tracing"
+          },
+          "severity": {
+            "type": "string",
+            "enum": ["low", "medium", "high", "critical"],
+            "default": "medium"
+          },
+          "resolved": {
+            "type": "boolean",
+            "description": "Whether the error has been resolved",
+            "default": false
+          },
+          "metadata": {
+            "type": "object",
+            "additionalProperties": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "indexes": [
+        { "fields": ["errorType", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["severity", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["resolved", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["service", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["userId", "timestamp"], "order": ["asc", "desc"] },
+        { "fields": ["timestamp"], "order": ["desc"] }
+      ]
+    }
+  },
+  "indexes": [
+    { "fields": ["type", "timestamp"], "order": ["asc", "desc"] },
+    { "fields": ["source", "timestamp"], "order": ["asc", "desc"] },
+    { "fields": ["environment", "timestamp"], "order": ["asc", "desc"] },
+    { "fields": ["timestamp"], "order": ["desc"] }
+  ]
+}

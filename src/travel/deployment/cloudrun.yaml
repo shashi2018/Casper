@@ -1,0 +1,65 @@
+apiVersion: serving.knative.dev/v1
+kind: Service
+metadata:
+  name: casper-travel-service
+  namespace: casper-prod
+  labels:
+    app: casper-travel
+    component: travel-intelligence
+spec:
+  template:
+    metadata:
+      labels:
+        app: casper-travel
+        version: v1
+      annotations:
+        autoscaling.knative.dev/minScale: "1"
+        autoscaling.knative.dev/maxScale: "10"
+        run.googleapis.com/vpc-access-connector: projects/casper-prod/locations/us-central1/connectors/casper-connector
+    spec:
+      containers:
+        - image: gcr.io/casper-prod/casper-travel:latest
+          ports:
+            - containerPort: 8080
+          resources:
+            limits:
+              cpu: "1"
+              memory: "512Mi"
+          env:
+            - name: NODE_ENV
+              value: "production"
+            - name: NUMBEO_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: travel-api-keys
+                  key: numbeo-api-key
+            - name: EXCHANGE_RATE_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: travel-api-keys
+                  key: exchange-rate-api-key
+            - name: TRAVEL_API_RPM
+              value: "30"
+            - name: TRAVEL_API_RPH
+              value: "500"
+            - name: TRAVEL_API_RPD
+              value: "5000"
+            - name: TRAVEL_API_MAX_RETRIES
+              value: "3"
+            - name: TRAVEL_API_INITIAL_DELAY
+              value: "1000"
+            - name: TRAVEL_API_MAX_DELAY
+              value: "10000"
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 60
+      serviceAccountName: casper-travel-sa@casper-prod.iam.gserviceaccount.com
