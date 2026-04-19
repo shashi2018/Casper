@@ -45,3 +45,4 @@ Thumbs.db
 # Test coverage
 coverage/
 tests/node_modules/
+cloudrun-env.yaml

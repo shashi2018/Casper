@@ -89,7 +89,7 @@ export async function createLinkToken(
     body: JSON.stringify({
       user: { client_user_id: userId },
       client_name: clientName,
-      products: ['transactions', 'auth'],
+      products: ['transactions'],
       country_codes: countryCodes,
       language: 'en',
       webhook: webhookUrl
