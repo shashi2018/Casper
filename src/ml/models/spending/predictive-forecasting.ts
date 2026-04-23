@@ -17,6 +17,7 @@ import {
   SpendingTransaction,
   TimeGranularity
 } from './types';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -31,9 +32,9 @@ interface ForecastLogger {
  * Default logger implementation
  */
 const defaultLogger: ForecastLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[Forecast INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[Forecast WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[Forecast ERROR] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); }
 };
 
 /**

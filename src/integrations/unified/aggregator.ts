@@ -23,6 +23,7 @@ import {
   IntegrationQuery,
   IntegrationStatus
 } from './types';
+import { getLogger } from '../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -35,10 +36,10 @@ interface ServiceLogger {
 }
 
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[Aggregator INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[Aggregator WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[Aggregator ERROR] ${msg}`, meta || ''),
-  debug: (msg: string, meta?: Record<string, unknown>) => console.debug(`[Aggregator DEBUG] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); },
+  debug: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.debug(msg, meta ?? {}); }
 };
 
 /**

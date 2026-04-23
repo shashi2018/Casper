@@ -19,6 +19,8 @@ import { CacheOptimizer } from './cache-optimizer';
 import { QueryOptimizer } from './query-optimizer';
 import { MemoryManager } from './memory-manager';
 import { ConnectionPooler, ConnectionFactory } from './connection-pooler';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Performance Optimizer - Main optimization orchestration engine
@@ -105,7 +107,7 @@ export class PerformanceOptimizer {
   async start(): Promise<void> {
     if (this.isRunning) return;
     if (!this.config.enabled) {
-      console.log('[PerformanceOptimizer] Optimization is disabled');
+      _logger.info('[PerformanceOptimizer] Optimization is disabled');
       return;
     }
 
@@ -344,7 +346,7 @@ export class PerformanceOptimizer {
     if (this.config.logLevel === 'error' && level !== 'error') return;
     if (this.config.logLevel === 'warn' && !['warn', 'error'].includes(level)) return;
     if (this.config.logLevel === 'info' && level === 'debug') return;
-    console.log(`[PerformanceOptimizer][${level.toUpperCase()}] ${message}`);
+    _logger.info(`[PerformanceOptimizer][${level.toUpperCase()}] ${message}`);
   }
 }
 

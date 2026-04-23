@@ -7,6 +7,7 @@
  */
 
 import { NotificationRecipient, NotificationMessage, PushConfig } from '../types';
+import { getLogger } from '../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -19,10 +20,10 @@ interface ServiceLogger {
 }
 
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[PushChannel INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[PushChannel WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[PushChannel ERROR] ${msg}`, meta || ''),
-  debug: (msg: string, meta?: Record<string, unknown>) => console.debug(`[PushChannel DEBUG] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); },
+  debug: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.debug(msg, meta ?? {}); }
 };
 
 /**

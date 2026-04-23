@@ -27,6 +27,8 @@ import {
   PredictionResponse
 } from '../types';
 import { DEFAULT_AB_TEST_CONFIG } from '../config';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Logger interface for A/B testing operations
@@ -143,16 +145,16 @@ export interface StatisticalTest {
 function createDefaultLogger(): ABTestLogger {
   return {
     info: (message: string, metadata?: Record<string, unknown>) => {
-      console.log(`[ABTest INFO] ${message}`, metadata || '');
+      _logger.info(`[ABTest INFO] ${message}`, metadata || '');
     },
     warn: (message: string, metadata?: Record<string, unknown>) => {
-      console.warn(`[ABTest WARN] ${message}`, metadata || '');
+      _logger.warn(`[ABTest WARN] ${message}`, metadata || '');
     },
     error: (message: string, metadata?: Record<string, unknown>) => {
-      console.error(`[ABTest ERROR] ${message}`, metadata || '');
+      _logger.error(`[ABTest ERROR] ${message}`, metadata || '');
     },
     debug: (message: string, metadata?: Record<string, unknown>) => {
-      console.debug(`[ABTest DEBUG] ${message}`, metadata || '');
+      _logger.debug(`[ABTest DEBUG] ${message}`, metadata || '');
     }
   };
 }

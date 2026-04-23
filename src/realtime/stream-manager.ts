@@ -20,6 +20,7 @@ import {
 } from './types';
 import { DataDomain, UnifiedDataPoint, EventPriority } from '../pipeline/types';
 import { RealTimeEvent } from '../ml/models/real-time/types';
+import { getLogger } from '../bot/utils/logger';
 
 /**
  * Stream processing result (local type to avoid import conflict)
@@ -48,10 +49,10 @@ interface ServiceLogger {
 }
 
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[StreamManager INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[StreamManager WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[StreamManager ERROR] ${msg}`, meta || ''),
-  debug: (msg: string, meta?: Record<string, unknown>) => console.debug(`[StreamManager DEBUG] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); },
+  debug: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.debug(msg, meta ?? {}); }
 };
 
 /**

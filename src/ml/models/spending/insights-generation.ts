@@ -22,6 +22,7 @@ import {
   BudgetRecommendation,
   SpendingModelConfig
 } from './types';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -36,9 +37,9 @@ interface InsightsLogger {
  * Default logger implementation
  */
 const defaultLogger: InsightsLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[Insights INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[Insights WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[Insights ERROR] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); }
 };
 
 /**

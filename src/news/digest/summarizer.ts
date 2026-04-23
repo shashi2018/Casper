@@ -18,6 +18,7 @@ import {
   SummaryLength,
   SummarizationResult
 } from '../../ml/models/nlp/types';
+import { getLogger } from '../../bot/utils/logger';
 
 /**
  * Summary length configuration for digest
@@ -140,9 +141,9 @@ interface ServiceLogger {
 }
 
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[DigestSummarizer INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[DigestSummarizer WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[DigestSummarizer ERROR] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); }
 };
 
 /**

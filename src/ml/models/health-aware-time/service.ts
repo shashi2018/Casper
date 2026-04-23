@@ -31,6 +31,7 @@ import {
 import { CircadianOptimizer, createCircadianOptimizer } from './circadian-optimizer';
 import { EnergyPredictor, createEnergyPredictor } from './energy-predictor';
 import { ScheduleOptimizer, createScheduleOptimizer } from './schedule-optimizer';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -43,10 +44,10 @@ interface ServiceLogger {
 }
 
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[HealthAwareTimeService INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[HealthAwareTimeService WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[HealthAwareTimeService ERROR] ${msg}`, meta || ''),
-  debug: (msg: string, meta?: Record<string, unknown>) => console.debug(`[HealthAwareTimeService DEBUG] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); },
+  debug: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.debug(msg, meta ?? {}); }
 };
 
 /**

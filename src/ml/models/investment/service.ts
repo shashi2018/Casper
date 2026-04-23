@@ -55,6 +55,7 @@ import {
   StrategyGeneratorConfig,
   UserProfile
 } from './strategy-generator';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -69,9 +70,9 @@ interface ServiceLogger {
  * Default logger implementation
  */
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[InvestmentStrategy INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[InvestmentStrategy WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[InvestmentStrategy ERROR] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); }
 };
 
 /**
@@ -92,14 +93,14 @@ interface VertexAIIntegration {
  */
 const defaultVertexAIIntegration: VertexAIIntegration = {
   predict: async (modelId: string, input: Record<string, unknown>) => {
-    console.log(`[VertexAI] Predict called with model: ${modelId}`);
+    _logger.info(`[VertexAI] Predict called with model: ${modelId}`);
     return { prediction: 'default', confidence: 0.5 };
   },
   getModelMetadata: async (modelId: string) => {
     return { modelId, version: '1.0', status: 'active' };
   },
   logPrediction: async (data: Record<string, unknown>) => {
-    console.log('[VertexAI] Prediction logged', data);
+    _logger.info('[VertexAI] Prediction logged', data);
   }
 };
 

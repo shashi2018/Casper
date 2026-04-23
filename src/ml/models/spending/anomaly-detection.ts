@@ -18,6 +18,7 @@ import {
   SpendingTransaction,
   TimeSeriesDataPoint
 } from './types';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -32,9 +33,9 @@ interface AnomalyLogger {
  * Default logger implementation
  */
 const defaultLogger: AnomalyLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[AnomalyDetection INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[AnomalyDetection WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[AnomalyDetection ERROR] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); }
 };
 
 /**

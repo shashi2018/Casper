@@ -12,6 +12,8 @@ import {
   CuisineType,
   CacheConfig,
 } from '../types';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 // ============================================================================
 // Environment Variable Management
@@ -23,7 +25,7 @@ import {
 function getEnvVar(key: string, required = false): string | undefined {
   const value = process.env[key];
   if (required && !value) {
-    console.warn(`[Config] Required environment variable ${key} is not set`);
+    _logger.warn(`[Config] Required environment variable ${key} is not set`);
     return undefined;
   }
   return value;
@@ -514,15 +516,15 @@ export function validateConfig(): { valid: boolean; errors: string[] } {
 export function logConfigStatus(): void {
   const apiValidation = validateApiKeys();
   if (!apiValidation.valid) {
-    console.warn('[Config] Missing API keys:', apiValidation.missing.join(', '));
+    _logger.warn('[Config] Missing API keys:', apiValidation.missing.join(', '));
   }
   
   const configValidation = validateConfig();
   if (!configValidation.valid) {
-    console.error('[Config] Configuration errors:', configValidation.errors.join('; '));
+    _logger.error('[Config] Configuration errors:', configValidation.errors.join('; '));
   }
   
   if (loggingConfig.debug) {
-    console.debug('[Config] Configuration loaded:', JSON.stringify(config, null, 2));
+    _logger.debug('[Config] Configuration loaded:', JSON.stringify(config, null, 2));
   }
 }

@@ -27,6 +27,8 @@ import {
   getTrainingDataUri,
   getModelArtifactsUri
 } from '../config';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Logger interface for pipeline operations
@@ -208,16 +210,16 @@ export interface DegradationDetail {
 function createDefaultLogger(): PipelineLogger {
   return {
     info: (message: string, metadata?: Record<string, unknown>) => {
-      console.log(`[Pipeline INFO] ${message}`, metadata || '');
+      _logger.info(`[Pipeline INFO] ${message}`, metadata || '');
     },
     warn: (message: string, metadata?: Record<string, unknown>) => {
-      console.warn(`[Pipeline WARN] ${message}`, metadata || '');
+      _logger.warn(`[Pipeline WARN] ${message}`, metadata || '');
     },
     error: (message: string, metadata?: Record<string, unknown>) => {
-      console.error(`[Pipeline ERROR] ${message}`, metadata || '');
+      _logger.error(`[Pipeline ERROR] ${message}`, metadata || '');
     },
     debug: (message: string, metadata?: Record<string, unknown>) => {
-      console.debug(`[Pipeline DEBUG] ${message}`, metadata || '');
+      _logger.debug(`[Pipeline DEBUG] ${message}`, metadata || '');
     }
   };
 }
@@ -676,7 +678,7 @@ async function evaluateDataDriftTrigger(
         }
       }
     } catch (error) {
-      console.error(`Error evaluating drift for ${modelType}:`, error);
+      _logger.error(`Error evaluating drift for ${modelType}:`, error);
     }
   }
 
@@ -705,7 +707,7 @@ async function evaluatePerformanceDegradationTrigger(
         return true;
       }
     } catch (error) {
-      console.error(`Error evaluating performance for ${modelType}:`, error);
+      _logger.error(`Error evaluating performance for ${modelType}:`, error);
     }
   }
 

@@ -22,6 +22,7 @@ import {
   TimeSeriesDataPoint
 } from './types';
 import { TrendAnalysisResult } from '../../../financial/categorization/types';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -36,9 +37,9 @@ interface TimeSeriesLogger {
  * Default logger implementation
  */
 const defaultLogger: TimeSeriesLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[TimeSeries INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[TimeSeries WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[TimeSeries ERROR] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); }
 };
 
 /**

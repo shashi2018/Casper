@@ -14,6 +14,8 @@ import {
   OptimizationRecommendation,
   DEFAULT_MEMORY_OPTIMIZATION_CONFIG
 } from './types';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Memory snapshot for leak detection
@@ -369,7 +371,7 @@ export class MemoryManager {
    */
   private log(message: string, level: string = 'info'): void {
     if (this.config.strategy === OptimizationStrategy.CONSERVATIVE && level === 'debug') return;
-    console.log(`[MemoryManager][${level.toUpperCase()}] ${message}`);
+    _logger.info(`[MemoryManager][${level.toUpperCase()}] ${message}`);
   }
 }
 

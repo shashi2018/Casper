@@ -106,6 +106,8 @@ export interface PerformanceMonitor {
   close(): Promise<void>;
 }
 import { DEFAULT_MONITORING_CONFIGS } from '../config';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Logger interface for monitoring operations
@@ -204,16 +206,16 @@ export interface ModelMonitoringStatus {
 function createDefaultLogger(): MonitoringLogger {
   return {
     info: (message: string, metadata?: Record<string, unknown>) => {
-      console.log(`[Monitoring INFO] ${message}`, metadata || '');
+      _logger.info(`[Monitoring INFO] ${message}`, metadata || '');
     },
     warn: (message: string, metadata?: Record<string, unknown>) => {
-      console.warn(`[Monitoring WARN] ${message}`, metadata || '');
+      _logger.warn(`[Monitoring WARN] ${message}`, metadata || '');
     },
     error: (message: string, metadata?: Record<string, unknown>) => {
-      console.error(`[Monitoring ERROR] ${message}`, metadata || '');
+      _logger.error(`[Monitoring ERROR] ${message}`, metadata || '');
     },
     debug: (message: string, metadata?: Record<string, unknown>) => {
-      console.debug(`[Monitoring DEBUG] ${message}`, metadata || '');
+      _logger.debug(`[Monitoring DEBUG] ${message}`, metadata || '');
     }
   };
 }

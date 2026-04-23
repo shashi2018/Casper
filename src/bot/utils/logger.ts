@@ -39,20 +39,82 @@ interface LoggerConfig {
  */
 const defaultConfig: LoggerConfig = {
   environment: process.env.NODE_ENV || 'development',
-  debug: process.env.DEBUG_LOGGING === 'true',
+  debug: process.env.LOG_LEVEL === 'debug' || process.env.DEBUG_LOGGING === 'true' ||
+    (process.env.NODE_ENV !== 'production' && !process.env.LOG_LEVEL),
   serviceName: 'casper-bot',
   jsonFormat: process.env.NODE_ENV === 'production'
 };
+
+// PII patterns to redact from log messages and metadata
+const PII_PATTERNS: Array<[RegExp, string]> = [
+  [/\b(access|public|development)-[a-z]+-[a-z0-9_-]{10,}\b/g, '[PLAID_TOKEN]'],
+  [/\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b/g, '[EMAIL]'],
+  [/\b\d{10,17}\b/g, '[ACCOUNT_NUM]'],
+];
+
+function redactString(value: string): string {
+  let result = value;
+  for (const [pattern, replacement] of PII_PATTERNS) {
+    result = result.replace(pattern, replacement);
+  }
+  return result;
+}
+
+function redactValue(value: unknown): unknown {
+  if (typeof value === 'string') return redactString(value);
+  if (Array.isArray(value)) return value.map(redactValue);
+  if (value && typeof value === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+      // Redact known sensitive key names entirely
+      if (/token|secret|password|credential|key/i.test(k)) {
+        out[k] = '[REDACTED]';
+      } else {
+        out[k] = redactValue(v);
+      }
+    }
+    return out;
+  }
+  return value;
+}
+
+const piiRedact = winston.format((info: winston.Logform.TransformableInfo) => {
+  if (typeof info.message === 'string') {
+    info.message = redactString(info.message);
+  }
+  // Redact all metadata fields
+  for (const key of Object.keys(info)) {
+    if (key === 'level' || key === 'timestamp' || key === 'service' || key === 'environment') continue;
+    if (key !== 'message') {
+      (info as Record<string, unknown>)[key] = redactValue((info as Record<string, unknown>)[key]);
+    }
+  }
+  return info;
+});
+
+/**
+ * Resolve effective log level from LOG_LEVEL env var or config.
+ * Defaults to 'debug' in dev, 'info' in prod.
+ */
+function resolveLogLevel(isDebug: boolean): string {
+  const envLevel = process.env.LOG_LEVEL?.toLowerCase();
+  if (envLevel && ['error', 'warn', 'info', 'debug', 'verbose', 'silly'].includes(envLevel)) {
+    return envLevel;
+  }
+  return isDebug ? 'debug' : 'info';
+}
 
 /**
  * Create a Winston logger instance
  */
 export function createLogger(config: Partial<LoggerConfig> = {}): winston.Logger {
   const finalConfig = { ...defaultConfig, ...config };
+  const level = resolveLogLevel(finalConfig.debug);
 
   const commonFormat = winston.format.combine(
     winston.format.timestamp({ format: 'YYYY-MM-DD HH:mm:ss.SSS' }),
     winston.format.errors({ stack: true }),
+    piiRedact(),
     winston.format((info: winston.Logform.TransformableInfo) => {
       (info as any).service = finalConfig.serviceName;
       (info as any).environment = finalConfig.environment;
@@ -64,24 +126,17 @@ export function createLogger(config: Partial<LoggerConfig> = {}): winston.Logger
     ? winston.format.combine(commonFormat, winston.format.json())
     : winston.format.combine(
         commonFormat,
-        winston.format.printf(({ timestamp, level, message, service, environment, ...meta }: winston.Logform.TransformableInfo) => {
+        winston.format.printf(({ timestamp, level: lvl, message, service, environment, ...meta }: winston.Logform.TransformableInfo) => {
           const metaStr = Object.keys(meta).length ? JSON.stringify(meta, null, 2) : '';
-          return `[${timestamp}] [${service}] [${environment}] ${level.toUpperCase()}: ${message} ${metaStr}`;
+          return `[${timestamp}] [${service}] [${environment}] ${String(lvl).toUpperCase()}: ${message} ${metaStr}`;
         })
       );
 
   const transports: winston.transport[] = [
-    new winston.transports.Console({
-      level: finalConfig.debug ? 'debug' : 'info',
-      format
-    })
+    new winston.transports.Console({ level, format })
   ];
 
-  return winston.createLogger({
-    level: finalConfig.debug ? 'debug' : 'info',
-    transports,
-    exitOnError: false
-  });
+  return winston.createLogger({ level, transports, exitOnError: false });
 }
 
 /**

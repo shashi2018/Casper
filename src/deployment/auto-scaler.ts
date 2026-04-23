@@ -13,6 +13,8 @@ import {
   DeploymentMetrics,
   DEFAULT_AUTO_SCALING_CONFIG
 } from './types';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Auto Scaler - Auto-scaling management
@@ -41,11 +43,11 @@ export class AutoScaler {
 
     this.checkInterval = setInterval(() => {
       this.evaluateScaling(deploymentId).catch(err => {
-        console.error('[AutoScaler] Evaluation error:', err);
+        _logger.error('[AutoScaler] Evaluation error:', err);
       });
     }, this.config.metricsIntervalSeconds * 1000);
 
-    console.log(`[AutoScaler] Started for deployment ${deploymentId}`);
+    _logger.info(`[AutoScaler] Started for deployment ${deploymentId}`);
   }
 
   /**
@@ -105,7 +107,7 @@ export class AutoScaler {
     };
 
     this.scalingEvents.push(event);
-    console.log(`[AutoScaler] Scaling ${direction}: ${currentReplicas} -> ${newReplicas} (${reason})`);
+    _logger.info(`[AutoScaler] Scaling ${direction}: ${currentReplicas} -> ${newReplicas} (${reason})`);
   }
 
   /**

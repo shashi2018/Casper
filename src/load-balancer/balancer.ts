@@ -20,6 +20,8 @@ import {
 import { createStrategy, LoadBalancingStrategyImpl } from './strategies';
 import { HealthChecker } from './health-checker';
 import { CircuitBreaker } from './circuit-breaker';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Load Balancer - Main load balancing engine
@@ -73,7 +75,7 @@ export class LoadBalancer {
    */
   async start(): Promise<void> {
     this.healthChecker.start(this.config.backends);
-    console.log('[LoadBalancer] Started');
+    _logger.info('[LoadBalancer] Started');
   }
 
   /**
@@ -81,7 +83,7 @@ export class LoadBalancer {
    */
   async stop(): Promise<void> {
     this.healthChecker.stop();
-    console.log('[LoadBalancer] Stopped');
+    _logger.info('[LoadBalancer] Stopped');
   }
 
   /**

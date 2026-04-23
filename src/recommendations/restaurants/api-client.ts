@@ -19,6 +19,8 @@ import {
 } from '../types';
 import { apiConfig } from '../config';
 import { calculateDistance } from '../utils/helpers';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Restaurant API client configuration
@@ -167,7 +169,7 @@ export class RestaurantsApiClient {
     }
 
     // Return fallback data on failure
-    console.error('[RestaurantsAPI] All retries exhausted:', lastError);
+    _logger.error('[RestaurantsAPI] All retries exhausted:', lastError);
     return this.getFallbackRestaurants(params.location);
   }
 
@@ -179,7 +181,7 @@ export class RestaurantsApiClient {
       const response = await this.fetchPlaceDetails(placeId);
       return this.parsePlaceDetails(response);
     } catch (error) {
-      console.error('[RestaurantsAPI] Failed to fetch details:', error);
+      _logger.error('[RestaurantsAPI] Failed to fetch details:', error);
       return null;
     }
   }
@@ -448,7 +450,7 @@ export class RestaurantsApiClient {
    * Get fallback restaurant data
    */
   private getFallbackRestaurants(location: Location): Restaurant[] {
-    console.warn('[RestaurantsAPI] Using fallback restaurant data');
+    _logger.warn('[RestaurantsAPI] Using fallback restaurant data');
     return [
       {
         id: 'fallback-restaurant-1',

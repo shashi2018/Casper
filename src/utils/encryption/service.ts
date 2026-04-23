@@ -35,6 +35,8 @@ import {
   createDataClassificationHandlers
 } from './handlers';
 import { SecretManagerClient, createSecretManagerClient } from '../secrets/secret-manager';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 // Shim for Buffer when @types/node is not available
 declare const Buffer: {
@@ -48,23 +50,23 @@ declare const Buffer: {
  */
 class DefaultLogger implements EncryptionLogger {
   debug(message: string, context?: Record<string, unknown>): void {
-    console.debug(`[DEBUG] ${message}`, context || '');
+    _logger.debug(`[DEBUG] ${message}`, context || '');
   }
   
   info(message: string, context?: Record<string, unknown>): void {
-    console.info(`[INFO] ${message}`, context || '');
+    _logger.info(`[INFO] ${message}`, context || '');
   }
   
   warn(message: string, context?: Record<string, unknown>): void {
-    console.warn(`[WARN] ${message}`, context || '');
+    _logger.warn(`[WARN] ${message}`, context || '');
   }
   
   error(message: string, error?: Error, context?: Record<string, unknown>): void {
-    console.error(`[ERROR] ${message}`, error?.message || '', context || '');
+    _logger.error(`[ERROR] ${message}`, error?.message || '', context || '');
   }
   
   audit(entry: AuditLogEntry): void {
-    console.log(`[AUDIT] ${entry.operation} ${entry.resourceId} ${entry.success ? 'SUCCESS' : 'FAILED'} ${entry.durationMs}ms`);
+    _logger.info(`[AUDIT] ${entry.operation} ${entry.resourceId} ${entry.success ? 'SUCCESS' : 'FAILED'} ${entry.durationMs}ms`);
   }
 }
 

@@ -15,6 +15,8 @@ import {
   PaginatedResponse,
 } from '../types';
 import { apiConfig, cacheTtlConfig } from '../config';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 // ============================================================================
 // API Response Types
@@ -188,13 +190,13 @@ export class EventsApiClient {
       this.setCache(cacheKey, data);
       return data;
     } catch (error) {
-      console.error('[EventsAPI] Failed to fetch events from Ticketmaster:', error);
+      _logger.error('[EventsAPI] Failed to fetch events from Ticketmaster:', error);
       
       if (this.config.eventbriteApiKey) {
         try {
           return await this.fetchEventbriteEvents(params);
         } catch (fallbackError) {
-          console.error('[EventsAPI] Failed to fetch events from Eventbrite:', fallbackError);
+          _logger.error('[EventsAPI] Failed to fetch events from Eventbrite:', fallbackError);
         }
       }
       
@@ -314,7 +316,7 @@ export class EventsApiClient {
       
       return null;
     } catch (error) {
-      console.error('[EventsAPI] Failed to fetch event details:', error);
+      _logger.error('[EventsAPI] Failed to fetch event details:', error);
       return null;
     }
   }
@@ -511,7 +513,7 @@ export class EventsApiClient {
           : true,
       };
     } catch (error) {
-      console.error('[EventsAPI] Failed to parse Ticketmaster event:', error);
+      _logger.error('[EventsAPI] Failed to parse Ticketmaster event:', error);
       return null;
     }
   }
@@ -597,7 +599,7 @@ export class EventsApiClient {
         ticketsAvailable: event.ticket_availability !== 'sold_out',
       };
     } catch (error) {
-      console.error('[EventsAPI] Failed to parse Eventbrite event:', error);
+      _logger.error('[EventsAPI] Failed to parse Eventbrite event:', error);
       return null;
     }
   }
@@ -699,7 +701,7 @@ export class EventsApiClient {
         return await fetchFn();
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
-        console.warn(`[EventsAPI] Attempt ${attempt + 1} failed:`, lastError.message);
+        _logger.warn(`[EventsAPI] Attempt ${attempt + 1} failed:`, lastError.message);
         
         if (attempt < maxRetries) {
           const delay = Math.min(1000 * Math.pow(2, attempt), 10000);
@@ -720,7 +722,7 @@ export class EventsApiClient {
     
     if (this.isRateLimited && now < this.rateLimitResetTime) {
       const waitTime = this.rateLimitResetTime - now;
-      console.warn(`[EventsAPI] Rate limited, waiting ${waitTime}ms`);
+      _logger.warn(`[EventsAPI] Rate limited, waiting ${waitTime}ms`);
       await this.sleep(waitTime);
       this.isRateLimited = false;
     }
@@ -802,7 +804,7 @@ export class EventsApiClient {
   // ============================================================================
 
   private getFallbackEvents(params: EventSearchParams): PaginatedResponse<LocalEvent> {
-    console.warn('[EventsAPI] Using fallback events data for:', params.location.city);
+    _logger.warn('[EventsAPI] Using fallback events data for:', params.location.city);
 
     const fallbackEvents: LocalEvent[] = [
       {

@@ -15,6 +15,8 @@ import {
   Recommendation,
   RecommendationType,
 } from '../types';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 // ============================================================================
 // Distance Calculation (Haversine Formula)
@@ -33,7 +35,7 @@ import {
  * @example
  * ```typescript
  * const distance = calculateDistance(40.7128, -74.0060, 34.0522, -118.2437);
- * console.log(distance); // ~3944 km (NYC to LA)
+ * _logger.info(distance); // ~3944 km (NYC to LA)
  * ```
  */
 export function calculateDistance(
@@ -97,7 +99,7 @@ function toDegrees(radians: number): number {
  * @example
  * ```typescript
  * const result = validateLocation({ lat: 40.7128, lng: -74.0060, city: 'NYC', state: 'NY', country: 'US', timezone: 'America/New_York' });
- * console.log(result.valid); // true
+ * _logger.info(result.valid); // true
  * ```
  */
 export function validateLocation(location: Partial<Location>): { valid: boolean; errors: string[] } {

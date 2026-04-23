@@ -14,6 +14,8 @@ import {
   OptimizationRecommendation,
   DEFAULT_CACHE_OPTIMIZATION_CONFIG
 } from './types';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Cache entry with metadata for optimization
@@ -404,7 +406,7 @@ export class CacheOptimizer {
    */
   private log(message: string, level: string = 'info'): void {
     if (this.config.strategy === OptimizationStrategy.CONSERVATIVE && level === 'debug') return;
-    console.log(`[CacheOptimizer][${level.toUpperCase()}] ${message}`);
+    _logger.info(`[CacheOptimizer][${level.toUpperCase()}] ${message}`);
   }
 
   /**

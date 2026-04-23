@@ -35,22 +35,24 @@ import {
   parseRowKey
 } from './row-key';
 import { buildConfig, validateConfig, getTablePath } from './config';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Default logger implementation
  */
 class DefaultLogger implements BigtableLogger {
   debug(message: string, context?: Record<string, unknown>): void {
-    console.debug(`[Bigtable DEBUG] ${message}`, context || '');
+    _logger.debug(`[Bigtable DEBUG] ${message}`, context || '');
   }
   info(message: string, context?: Record<string, unknown>): void {
-    console.info(`[Bigtable INFO] ${message}`, context || '');
+    _logger.info(`[Bigtable INFO] ${message}`, context || '');
   }
   warn(message: string, context?: Record<string, unknown>): void {
-    console.warn(`[Bigtable WARN] ${message}`, context || '');
+    _logger.warn(`[Bigtable WARN] ${message}`, context || '');
   }
   error(message: string, error?: Error, context?: Record<string, unknown>): void {
-    console.error(`[Bigtable ERROR] ${message}`, error, context || '');
+    _logger.error(`[Bigtable ERROR] ${message}`, error, context || '');
   }
 }
 

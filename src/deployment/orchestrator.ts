@@ -20,6 +20,8 @@ import { AutoScaler } from './auto-scaler';
 import { HealthMonitor } from './health-monitor';
 import { RollbackManager } from './rollback-manager';
 import { ConfigManager } from './config-manager';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Deployment event
@@ -365,28 +367,28 @@ export class DeploymentOrchestrator {
    */
   private async deployToEnvironment(config: DeploymentConfig, env: string): Promise<void> {
     // Implementation would use cloud provider APIs
-    console.log(`Deploying ${config.name} to ${env} environment`);
+    _logger.info(`Deploying ${config.name} to ${env} environment`);
   }
 
   /**
    * Switch traffic
    */
   private async switchTraffic(config: DeploymentConfig, target: string): Promise<void> {
-    console.log(`Switching traffic to ${target} for ${config.name}`);
+    _logger.info(`Switching traffic to ${target} for ${config.name}`);
   }
 
   /**
    * Route traffic percentage
    */
   private async routeTraffic(config: DeploymentConfig, target: string, percent: number): Promise<void> {
-    console.log(`Routing ${percent}% traffic to ${target} for ${config.name}`);
+    _logger.info(`Routing ${percent}% traffic to ${target} for ${config.name}`);
   }
 
   /**
    * Monitor canary
    */
   private async monitorCanary(config: DeploymentConfig): Promise<void> {
-    console.log(`Monitoring canary for ${config.name}`);
+    _logger.info(`Monitoring canary for ${config.name}`);
     await new Promise(resolve => setTimeout(resolve, 5000));
   }
 
@@ -394,21 +396,21 @@ export class DeploymentOrchestrator {
    * Terminate environment
    */
   private async terminateEnvironment(config: DeploymentConfig, env: string): Promise<void> {
-    console.log(`Terminating ${env} environment for ${config.name}`);
+    _logger.info(`Terminating ${env} environment for ${config.name}`);
   }
 
   /**
    * Update replicas
    */
   private async updateReplicas(config: DeploymentConfig, start: number, end: number): Promise<void> {
-    console.log(`Updating replicas ${start + 1}-${end} for ${config.name}`);
+    _logger.info(`Updating replicas ${start + 1}-${end} for ${config.name}`);
   }
 
   /**
    * Terminate all instances
    */
   private async terminateAllInstances(config: DeploymentConfig): Promise<void> {
-    console.log(`Terminating all instances for ${config.name}`);
+    _logger.info(`Terminating all instances for ${config.name}`);
   }
 
   /**
@@ -419,7 +421,7 @@ export class DeploymentOrchestrator {
       try {
         listener(event);
       } catch (error) {
-        console.error('[DeploymentOrchestrator] Listener error:', error);
+        _logger.error('[DeploymentOrchestrator] Listener error:', error);
       }
     }
   }

@@ -61,6 +61,8 @@ import {
   ModelMonitoringService,
   AlertHandler
 } from '../monitoring';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Logger interface
@@ -560,16 +562,16 @@ export class MLService {
   private createDefaultLogger(): MLServiceLogger {
     return {
       info: (message: string, metadata?: Record<string, unknown>) => {
-        console.log(`[MLService INFO] ${message}`, metadata || '');
+        _logger.info(`[MLService INFO] ${message}`, metadata || '');
       },
       warn: (message: string, metadata?: Record<string, unknown>) => {
-        console.warn(`[MLService WARN] ${message}`, metadata || '');
+        _logger.warn(`[MLService WARN] ${message}`, metadata || '');
       },
       error: (message: string, metadata?: Record<string, unknown>) => {
-        console.error(`[MLService ERROR] ${message}`, metadata || '');
+        _logger.error(`[MLService ERROR] ${message}`, metadata || '');
       },
       debug: (message: string, metadata?: Record<string, unknown>) => {
-        console.debug(`[MLService DEBUG] ${message}`, metadata || '');
+        _logger.debug(`[MLService DEBUG] ${message}`, metadata || '');
       }
     };
   }

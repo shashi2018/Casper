@@ -24,6 +24,8 @@ import {
   WeatherCacheEntry,
   WeatherCacheStore,
 } from './types';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 // ============================================================================
 // Weather API Client Class
@@ -91,7 +93,7 @@ export class WeatherApiClient {
 
       return data;
     } catch (error) {
-      console.error('[WeatherAPI] Failed to fetch current weather:', error);
+      _logger.error('[WeatherAPI] Failed to fetch current weather:', error);
       return this.getFallbackWeather(location, units);
     }
   }
@@ -129,7 +131,7 @@ export class WeatherApiClient {
 
       return data;
     } catch (error) {
-      console.error('[WeatherAPI] Failed to fetch forecast:', error);
+      _logger.error('[WeatherAPI] Failed to fetch forecast:', error);
       return this.getFallbackWeather(location, units);
     }
   }
@@ -164,7 +166,7 @@ export class WeatherApiClient {
 
       return alerts;
     } catch (error) {
-      console.error('[WeatherAPI] Failed to fetch weather alerts:', error);
+      _logger.error('[WeatherAPI] Failed to fetch weather alerts:', error);
       return [];
     }
   }
@@ -188,7 +190,7 @@ export class WeatherApiClient {
       const forecastData = await this.getForecast(location, units);
       currentWeather.forecast = forecastData.forecast;
     } catch (error) {
-      console.warn('[WeatherAPI] Failed to fetch forecast, using empty array:', error);
+      _logger.warn('[WeatherAPI] Failed to fetch forecast, using empty array:', error);
       currentWeather.forecast = [];
     }
 
@@ -196,7 +198,7 @@ export class WeatherApiClient {
     try {
       currentWeather.alerts = await this.getWeatherAlerts(location);
     } catch (error) {
-      console.warn('[WeatherAPI] Failed to fetch alerts:', error);
+      _logger.warn('[WeatherAPI] Failed to fetch alerts:', error);
       currentWeather.alerts = [];
     }
 
@@ -510,7 +512,7 @@ export class WeatherApiClient {
         return await fetchFn();
       } catch (error) {
         lastError = error instanceof Error ? error : new Error(String(error));
-        console.warn(`[WeatherAPI] Attempt ${attempt + 1} failed:`, lastError.message);
+        _logger.warn(`[WeatherAPI] Attempt ${attempt + 1} failed:`, lastError.message);
         
         if (attempt < maxRetries) {
           // Exponential backoff
@@ -536,7 +538,7 @@ export class WeatherApiClient {
     // Check if we're currently rate limited
     if (this.isRateLimited && now < this.rateLimitResetTime) {
       const waitTime = this.rateLimitResetTime - now;
-      console.warn(`[WeatherAPI] Rate limited, waiting ${waitTime}ms`);
+      _logger.warn(`[WeatherAPI] Rate limited, waiting ${waitTime}ms`);
       await this.sleep(waitTime);
       this.isRateLimited = false;
     }
@@ -645,7 +647,7 @@ export class WeatherApiClient {
     const temperatureUnit = units === 'metric' ? 'celsius' : 'fahrenheit';
     const fallbackTemp = units === 'metric' ? 20 : 68; // Default mild temperature
 
-    console.warn('[WeatherAPI] Using fallback weather data for:', location.city);
+    _logger.warn('[WeatherAPI] Using fallback weather data for:', location.city);
 
     return {
       temperature: fallbackTemp,

@@ -25,6 +25,8 @@ import {
   DEFAULT_DEPLOYMENT_CONFIGS,
   getModelArtifactsUri
 } from '../config';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Logger interface for deployment operations
@@ -182,16 +184,16 @@ export interface DeploymentResult {
 function createDefaultLogger(): DeploymentLogger {
   return {
     info: (message: string, metadata?: Record<string, unknown>) => {
-      console.log(`[Deployment INFO] ${message}`, metadata || '');
+      _logger.info(`[Deployment INFO] ${message}`, metadata || '');
     },
     warn: (message: string, metadata?: Record<string, unknown>) => {
-      console.warn(`[Deployment WARN] ${message}`, metadata || '');
+      _logger.warn(`[Deployment WARN] ${message}`, metadata || '');
     },
     error: (message: string, metadata?: Record<string, unknown>) => {
-      console.error(`[Deployment ERROR] ${message}`, metadata || '');
+      _logger.error(`[Deployment ERROR] ${message}`, metadata || '');
     },
     debug: (message: string, metadata?: Record<string, unknown>) => {
-      console.debug(`[Deployment DEBUG] ${message}`, metadata || '');
+      _logger.debug(`[Deployment DEBUG] ${message}`, metadata || '');
     }
   };
 }

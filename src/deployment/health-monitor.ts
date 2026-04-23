@@ -12,6 +12,8 @@ import {
   DeploymentHealthStatus,
   DeploymentMetrics
 } from './types';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Health Monitor - Deployment health monitoring
@@ -36,7 +38,7 @@ export class HealthMonitor {
    */
   async start(): Promise<void> {
     this.isRunning = true;
-    console.log('[HealthMonitor] Started');
+    _logger.info('[HealthMonitor] Started');
   }
 
   /**
@@ -48,7 +50,7 @@ export class HealthMonitor {
       clearInterval(this.checkInterval);
       this.checkInterval = null;
     }
-    console.log('[HealthMonitor] Stopped');
+    _logger.info('[HealthMonitor] Stopped');
   }
 
   /**
@@ -57,7 +59,7 @@ export class HealthMonitor {
   async monitor(deploymentId: string): Promise<void> {
     this.checkInterval = setInterval(() => {
       this.checkHealth(deploymentId).catch(err => {
-        console.error('[HealthMonitor] Check error:', err);
+        _logger.error('[HealthMonitor] Check error:', err);
       });
     }, this.config.intervalSeconds * 1000);
   }

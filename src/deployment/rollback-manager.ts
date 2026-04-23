@@ -12,6 +12,8 @@ import {
   DeploymentStatus,
   DEFAULT_ROLLBACK_CONFIG
 } from './types';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Rollback record
@@ -54,7 +56,7 @@ export class RollbackManager {
    */
   async start(): Promise<void> {
     this.isRunning = true;
-    console.log('[RollbackManager] Started');
+    _logger.info('[RollbackManager] Started');
   }
 
   /**
@@ -62,7 +64,7 @@ export class RollbackManager {
    */
   async stop(): Promise<void> {
     this.isRunning = false;
-    console.log('[RollbackManager] Stopped');
+    _logger.info('[RollbackManager] Stopped');
   }
 
   /**
@@ -90,7 +92,7 @@ export class RollbackManager {
     this.rollbacks.set(rollbackId, record);
 
     try {
-      console.log(`[RollbackManager] Rolling back deployment ${deploymentId} to ${previousVersion}`);
+      _logger.info(`[RollbackManager] Rolling back deployment ${deploymentId} to ${previousVersion}`);
       
       // Simulate rollback execution
       await new Promise(resolve => setTimeout(resolve, 2000));
@@ -98,7 +100,7 @@ export class RollbackManager {
       record.status = DeploymentStatus.SUCCESS;
       record.completedAt = new Date();
 
-      console.log(`[RollbackManager] Rollback completed for ${deploymentId}`);
+      _logger.info(`[RollbackManager] Rollback completed for ${deploymentId}`);
       return record;
     } catch (error) {
       record.status = DeploymentStatus.FAILED;

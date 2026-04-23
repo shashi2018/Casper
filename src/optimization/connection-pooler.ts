@@ -14,6 +14,8 @@ import {
   OptimizationRecommendation,
   DEFAULT_CONNECTION_POOL_CONFIG
 } from './types';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Connection state
@@ -433,7 +435,7 @@ export class ConnectionPooler<T = unknown> {
    * Log message
    */
   private log(message: string, level: string = 'info'): void {
-    console.log(`[ConnectionPooler][${level.toUpperCase()}] ${message}`);
+    _logger.info(`[ConnectionPooler][${level.toUpperCase()}] ${message}`);
   }
 
   /**

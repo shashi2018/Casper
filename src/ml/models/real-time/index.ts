@@ -1,3 +1,5 @@
+import { getLogger } from '../../../bot/utils/logger';
+const _logger = getLogger();
 /**
  * Casper Real-Time Intelligence System
  *
@@ -24,7 +26,7 @@
  *
  * // Register alert callback
  * service.onAlert((alert) => {
- *   console.log('Alert:', alert.title);
+ *   _logger.info('Alert:', alert.title);
  * });
  *
  * // Ingest event

@@ -19,6 +19,8 @@ import {
   FeatureMonitoringConfig
 } from '../types';
 import { getFeatureStoreEntityTypeId } from '../config';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Logger interface for feature store operations
@@ -562,16 +564,16 @@ export function createFeatureStoreClient(
 function createDefaultLogger(): FeatureStoreLogger {
   return {
     info: (message: string, metadata?: Record<string, unknown>) => {
-      console.log(`[FeatureStore INFO] ${message}`, metadata || '');
+      _logger.info(`[FeatureStore INFO] ${message}`, metadata || '');
     },
     warn: (message: string, metadata?: Record<string, unknown>) => {
-      console.warn(`[FeatureStore WARN] ${message}`, metadata || '');
+      _logger.warn(`[FeatureStore WARN] ${message}`, metadata || '');
     },
     error: (message: string, metadata?: Record<string, unknown>) => {
-      console.error(`[FeatureStore ERROR] ${message}`, metadata || '');
+      _logger.error(`[FeatureStore ERROR] ${message}`, metadata || '');
     },
     debug: (message: string, metadata?: Record<string, unknown>) => {
-      console.debug(`[FeatureStore DEBUG] ${message}`, metadata || '');
+      _logger.debug(`[FeatureStore DEBUG] ${message}`, metadata || '');
     }
   };
 }

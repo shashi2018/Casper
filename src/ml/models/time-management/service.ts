@@ -44,6 +44,7 @@ import {
   ProductivityInsightsService,
   createProductivityInsightsService
 } from './productivity-insights';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -58,9 +59,9 @@ interface ServiceLogger {
  * Default logger implementation
  */
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[TimeManagement INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[TimeManagement WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[TimeManagement ERROR] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); }
 };
 
 /**

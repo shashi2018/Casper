@@ -29,6 +29,7 @@ import { DataDomain, UnifiedDataPoint } from '../../../pipeline/types';
 import { RecommendationEngine, createRecommendationEngine } from './recommendation-engine';
 import { CorrelationAnalyzer, createCorrelationAnalyzer } from './correlation-analyzer';
 import { InsightGenerator, createInsightGenerator } from './insight-generator';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -41,10 +42,10 @@ interface ServiceLogger {
 }
 
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[CrossDomainService INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[CrossDomainService WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[CrossDomainService ERROR] ${msg}`, meta || ''),
-  debug: (msg: string, meta?: Record<string, unknown>) => console.debug(`[CrossDomainService DEBUG] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); },
+  debug: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.debug(msg, meta ?? {}); }
 };
 
 /**

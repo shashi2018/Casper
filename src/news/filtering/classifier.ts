@@ -21,6 +21,7 @@ import {
   ContentSummarizationService,
   createDefaultContentSummarizerConfig,
 } from '../../ml/models/nlp/content-summarizer.js';
+import { getLogger } from '../../bot/utils/logger';
 
 /**
  * Classification result for a single category
@@ -83,9 +84,9 @@ interface ServiceLogger {
 }
 
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[NewsClassifier INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[NewsClassifier WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[NewsClassifier ERROR] ${msg}`, meta || ''),
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); },
 };
 
 /**

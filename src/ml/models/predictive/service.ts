@@ -29,6 +29,7 @@ import { DataDomain } from '../../../pipeline/types';
 import { LifeOutcomePredictor, createLifeOutcomePredictor } from './life-outcome-predictor';
 import { TrendAnalyzer, createTrendAnalyzer } from './trend-analyzer';
 import { RiskAssessor, createRiskAssessor } from './risk-assessor';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -41,10 +42,10 @@ interface ServiceLogger {
 }
 
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[PredictiveService INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[PredictiveService WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[PredictiveService ERROR] ${msg}`, meta || ''),
-  debug: (msg: string, meta?: Record<string, unknown>) => console.debug(`[PredictiveService DEBUG] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); },
+  debug: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.debug(msg, meta ?? {}); }
 };
 
 /**

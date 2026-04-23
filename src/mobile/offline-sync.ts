@@ -13,6 +13,8 @@ import {
   SyncStatus,
   DEFAULT_OFFLINE_SYNC_CONFIG
 } from './types';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Sync result
@@ -67,7 +69,7 @@ export class OfflineSyncManager {
     if (this.config.enabled) {
       this.syncInterval = setInterval(() => {
         this.sync().catch(err => {
-          console.error('[OfflineSync] Sync error:', err);
+          _logger.error('[OfflineSync] Sync error:', err);
         });
       }, this.config.syncIntervalMs);
     }
@@ -274,7 +276,7 @@ export class OfflineSyncManager {
       try {
         listener(status, result);
       } catch (error) {
-        console.error('[OfflineSync] Listener error:', error);
+        _logger.error('[OfflineSync] Listener error:', error);
       }
     }
   }

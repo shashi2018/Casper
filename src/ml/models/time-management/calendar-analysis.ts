@@ -19,6 +19,7 @@ import {
   ProductivityLevel,
   EnergyLevel
 } from './types';
+import { getLogger } from '../../../bot/utils/logger';
 
 /**
  * Logger interface
@@ -33,9 +34,9 @@ interface ServiceLogger {
  * Default logger implementation
  */
 const defaultLogger: ServiceLogger = {
-  info: (msg: string, meta?: Record<string, unknown>) => console.log(`[CalendarAnalysis INFO] ${msg}`, meta || ''),
-  warn: (msg: string, meta?: Record<string, unknown>) => console.warn(`[CalendarAnalysis WARN] ${msg}`, meta || ''),
-  error: (msg: string, meta?: Record<string, unknown>) => console.error(`[CalendarAnalysis ERROR] ${msg}`, meta || '')
+  info: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.info(msg, meta ?? {}); },
+  warn: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.warn(msg, meta ?? {}); },
+  error: (msg: string, meta?: Record<string, unknown>) => { const _wl = getLogger(); _wl.error(msg, meta ?? {}); }
 };
 
 /**

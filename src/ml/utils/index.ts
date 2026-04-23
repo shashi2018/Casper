@@ -13,6 +13,8 @@ import {
   PredictionResponse,
   FeatureValueType
 } from '../types';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Logger interface
@@ -81,16 +83,16 @@ export function createMLEncryptionService(
 export function createDefaultLogger(): MLLogger {
   return {
     info: (message: string, metadata?: Record<string, unknown>) => {
-      console.log(`[ML Utils INFO] ${message}`, metadata || '');
+      _logger.info(`[ML Utils INFO] ${message}`, metadata || '');
     },
     warn: (message: string, metadata?: Record<string, unknown>) => {
-      console.warn(`[ML Utils WARN] ${message}`, metadata || '');
+      _logger.warn(`[ML Utils WARN] ${message}`, metadata || '');
     },
     error: (message: string, metadata?: Record<string, unknown>) => {
-      console.error(`[ML Utils ERROR] ${message}`, metadata || '');
+      _logger.error(`[ML Utils ERROR] ${message}`, metadata || '');
     },
     debug: (message: string, metadata?: Record<string, unknown>) => {
-      console.debug(`[ML Utils DEBUG] ${message}`, metadata || '');
+      _logger.debug(`[ML Utils DEBUG] ${message}`, metadata || '');
     }
   };
 }

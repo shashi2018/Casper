@@ -21,6 +21,8 @@ import { RSSFeedSource } from './sources/rss-feeds';
 import { SocialMediaSource } from './sources/social-media';
 import { SourceConfig, SourceType, NewsQuery, NewsArticle, PaginatedNewsResponse } from '../types';
 import { DEFAULT_SOURCES } from '../config';
+import { getLogger } from '../../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Source Manager - manages multiple news sources and coordinates fetching
@@ -96,7 +98,7 @@ export class SourceManager {
           const response = await source.fetchNews(query);
           results.set(source.getId(), response);
         } catch (error) {
-          console.error(`Failed to fetch from ${source.getId()}:`, error);
+          _logger.error(`Failed to fetch from ${source.getId()}:`, error);
         }
       })
     );

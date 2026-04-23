@@ -42,6 +42,7 @@ import {
   exchangeCode as googleFitExchangeCode,
   storeConnection as storeGoogleFitConnection
 } from './services/googlefit';
+const _logger = getLogger();
 
 // ---------------------------------------------------------------------------
 // Plaid Link HTML page (served to the user's browser)

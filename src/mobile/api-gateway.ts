@@ -18,6 +18,8 @@ import { DataCompressor } from './data-compressor';
 import { OfflineSyncManager } from './offline-sync';
 import { PushNotificationManager } from './push-notifications';
 import { MobileSessionManager } from './session-manager';
+import { getLogger } from '../bot/utils/logger';
+const _logger = getLogger();
 
 /**
  * Route handler
@@ -90,7 +92,7 @@ export class MobileApiGateway {
    */
   async start(): Promise<void> {
     await this.syncManager.start();
-    console.log('[MobileApiGateway] Started');
+    _logger.info('[MobileApiGateway] Started');
   }
 
   /**
@@ -98,7 +100,7 @@ export class MobileApiGateway {
    */
   async stop(): Promise<void> {
     await this.syncManager.stop();
-    console.log('[MobileApiGateway] Stopped');
+    _logger.info('[MobileApiGateway] Stopped');
   }
 
   /**
