@@ -1,12 +1,14 @@
 /**
  * Casper API Gateway - Authentication Middleware
- * 
+ *
  * Authentication middleware for JWT and API key validation.
- * 
+ *
  * @module @casper/api/middleware/auth
  */
 
+import * as jwt from 'jsonwebtoken';
 import { AuthConfig, DEFAULT_AUTH_CONFIG, ApiRequestContext } from '../../api/types';
+import { loadSecret } from '../../utils/secrets/load-secret';
 
 /**
  * Logger interface
@@ -48,24 +50,27 @@ export class AuthMiddleware {
   private readonly config: AuthConfig;
   private readonly logger: ServiceLogger;
   private readonly validApiKeys: Set<string> = new Set();
+  private jwtSecret: string;
 
   constructor(config?: Partial<AuthConfig>, logger?: ServiceLogger) {
     this.config = { ...DEFAULT_AUTH_CONFIG, ...config };
+    this.jwtSecret = this.config.jwtSecret;
     this.logger = logger || defaultLogger;
   }
 
   /**
-   * Initialize the auth middleware
+   * Initialize the auth middleware — loads JWT secret if not provided in config.
+   * Must be called before the first authenticate() call in production.
    */
   async initialize(): Promise<void> {
-    this.logger.info('Initializing auth middleware');
+    if (!this.jwtSecret) {
+      this.jwtSecret = await loadSecret('JWT_SECRET');
+    }
+    this.logger.info('Auth middleware initialized');
   }
 
   /**
    * Register a valid API key
-   * 
-   * @param apiKey - API key
-   * @param userId - Associated user ID
    */
   registerApiKey(apiKey: string, userId?: string): void {
     this.validApiKeys.add(apiKey);
@@ -74,27 +79,21 @@ export class AuthMiddleware {
 
   /**
    * Authenticate a request
-   * 
-   * @param path - Request path
-   * @param headers - Request headers
    */
   authenticate(path: string, headers: Record<string, string | undefined>): AuthResult {
     if (!this.config.enabled) {
       return { authenticated: true };
     }
 
-    // Check if route is public
     if (this.isPublicRoute(path)) {
       return { authenticated: true };
     }
 
-    // Try API key authentication
     const apiKey = headers[this.config.apiKeyHeader.toLowerCase()] || headers[this.config.apiKeyHeader];
     if (apiKey && this.validApiKeys.has(apiKey)) {
       return { authenticated: true, apiKey };
     }
 
-    // Try JWT authentication
     const authHeader = headers['authorization'];
     if (authHeader) {
       return this.validateJwt(authHeader);
@@ -103,46 +102,39 @@ export class AuthMiddleware {
     return { authenticated: false, error: 'Authentication required' };
   }
 
-  /**
-   * Check if route is public
-   */
   private isPublicRoute(path: string): boolean {
     return this.config.publicRoutes.some(route => path.startsWith(route));
   }
 
-  /**
-   * Check if route is admin
-   */
   isAdminRoute(path: string): boolean {
     return this.config.adminRoutes.some(route => path.startsWith(route));
   }
 
-  /**
-   * Validate JWT token
-   */
   private validateJwt(authHeader: string): AuthResult {
     const token = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : authHeader;
 
-    try {
-      // In a real implementation, this would verify the JWT signature
-      // const decoded = jwt.verify(token, this.config.jwtSecret);
-      
-      // Simulated decoded token
-      const decoded: { userId: string; roles: string[] } = {
-        userId: 'user-123',
-        roles: ['user']
-      };
+    if (!token) {
+      return { authenticated: false, error: 'Authentication required' };
+    }
 
-      return {
-        authenticated: true,
-        userId: decoded.userId,
-        roles: decoded.roles
-      };
-    } catch (error) {
-      return {
-        authenticated: false,
-        error: 'Invalid or expired token'
-      };
+    if (!this.jwtSecret) {
+      this.logger.error('JWT secret not loaded — call initialize() before authenticate()');
+      return { authenticated: false, error: 'Authentication required' };
+    }
+
+    try {
+      const decoded = jwt.verify(token, this.jwtSecret, {
+        algorithms: ['HS256']
+      }) as jwt.JwtPayload;
+
+      const userId = typeof decoded.sub === 'string' ? decoded.sub : undefined;
+      const role = typeof decoded.role === 'string' ? decoded.role : undefined;
+      const roles = role ? [role] : (Array.isArray(decoded.roles) ? decoded.roles : []);
+
+      return { authenticated: true, userId, roles };
+    } catch {
+      // Generic error — do not distinguish expired vs malformed to prevent info leakage
+      return { authenticated: false, error: 'Invalid or expired token' };
     }
   }
 
@@ -164,10 +156,6 @@ export class AuthMiddleware {
 
 /**
  * Factory function to create auth middleware
- * 
- * @param config - Auth configuration
- * @param logger - Optional logger
- * @returns Auth middleware instance
  */
 export function createAuthMiddleware(config?: Partial<AuthConfig>, logger?: ServiceLogger): AuthMiddleware {
   return new AuthMiddleware(config, logger);
