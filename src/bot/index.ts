@@ -16,22 +16,19 @@ import { registerFeatureCommands } from './commands/handlers/features';
 import { WebhookHandler } from './webhook/handler';
 import { createServer, startServer } from './server';
 import { getLogger, logInfo, logError } from './utils/logger';
+import { loadSecret } from './utils/load-secret';
 import { BotConfig } from './types/telegram';
 
 /**
- * Create bot configuration from environment variables
+ * Create bot configuration, loading secrets from Secret Manager.
  */
-function createBotConfig(): BotConfig {
-  const botToken = process.env.TELEGRAM_BOT_TOKEN;
+async function createBotConfig(): Promise<BotConfig> {
+  const botToken = await loadSecret('TELEGRAM_BOT_TOKEN');
   const webhookUrl = process.env.WEBHOOK_URL || '';
   const webhookPath = process.env.WEBHOOK_PATH || '/webhook';
   const projectId = process.env.GOOGLE_CLOUD_PROJECT || '';
   const environment = process.env.NODE_ENV || 'production';
   const adminUserIds = (process.env.ADMIN_USER_IDS || '').split(',').filter(Boolean);
-
-  if (!botToken) {
-    throw new Error('TELEGRAM_BOT_TOKEN environment variable is required');
-  }
 
   if (!projectId) {
     throw new Error('GOOGLE_CLOUD_PROJECT environment variable is required');
@@ -87,7 +84,7 @@ function createBotConfig(): BotConfig {
  */
 export async function startBot(): Promise<void> {
   const logger = getLogger();
-  const config = createBotConfig();
+  const config = await createBotConfig();
 
   try {
     logger.info('Starting Casper Telegram Bot...');

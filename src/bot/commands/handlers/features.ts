@@ -196,19 +196,15 @@ function registerFitbitCommand(router: CommandRouter, db?: Firestore): void {
           // Not connected — generate auth URL
           const sessionId = crypto.randomUUID();
           await createFitbitSession(sessionId, userId, db);
-          const authUrl = fitbitAuthUrl(redirectUri, sessionId);
+          const authUrl = await fitbitAuthUrl(redirectUri, sessionId);
 
           await context.reply(
             '🏃 *Connect Fitbit*\n\n' +
-            'Credentials are configured. Tap the link below to authorize Casper to read your Fitbit data.\n\n' +
+            'Tap the link below to authorize Casper to read your Fitbit data.\n\n' +
             '_Steps, heart rate, sleep, and active minutes will appear in /health._',
             { parse_mode: 'Markdown' }
           );
-
-          // If credentials ARE configured, send the link as plain text so underscores in the URL survive
-          if (process.env.FITBIT_CLIENT_ID && process.env.FITBIT_CLIENT_SECRET) {
-            await context.reply('🔗 Connect your Fitbit (link expires in 15 min):\n\n' + authUrl);
-          }
+          await context.reply('🔗 Connect your Fitbit (link expires in 15 min):\n\n' + authUrl);
           return;
         }
 
@@ -273,7 +269,7 @@ function registerGoogleFitCommand(router: CommandRouter, db?: Firestore): void {
         if (!connection) {
           const sessionId = crypto.randomUUID();
           await createGoogleFitSession(sessionId, userId, db);
-          const authUrl = googleFitAuthUrl(redirectUri, sessionId);
+          const authUrl = await googleFitAuthUrl(redirectUri, sessionId);
 
           await context.reply('🏃 Connect Google Fit\n\nAuthorize Casper to read your activity, steps, and heart rate (link expires in 15 min):');
           // Send URL as plain text so underscores in query params are preserved

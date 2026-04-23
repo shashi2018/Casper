@@ -9,6 +9,7 @@
 
 import { Firestore } from '@google-cloud/firestore';
 import { getLogger } from '../utils/logger';
+import { loadSecret } from '../utils/load-secret';
 
 const logger = getLogger();
 
@@ -17,15 +18,16 @@ function getBaseUrl(): string {
   return `https://${env}.plaid.com`;
 }
 
-function getCredentials(): { clientId: string; secret: string } {
-  const clientId = process.env.PLAID_CLIENT_ID;
-  const secret = process.env.PLAID_SECRET;
-  if (!clientId || !secret) throw new Error('Plaid credentials not configured (PLAID_CLIENT_ID / PLAID_SECRET)');
+async function getCredentials(): Promise<{ clientId: string; secret: string }> {
+  const [clientId, secret] = await Promise.all([
+    loadSecret('PLAID_CLIENT_ID'),
+    loadSecret('PLAID_SECRET')
+  ]);
   return { clientId, secret };
 }
 
-function plaidHeaders(): Record<string, string> {
-  const { clientId, secret } = getCredentials();
+async function plaidHeaders(): Promise<Record<string, string>> {
+  const { clientId, secret } = await getCredentials();
   return {
     'Content-Type': 'application/json',
     'PLAID-CLIENT-ID': clientId,
@@ -85,7 +87,7 @@ export async function createLinkToken(
 
   const resp = await fetch(`${getBaseUrl()}/link/token/create`, {
     method: 'POST',
-    headers: plaidHeaders(),
+    headers: await plaidHeaders(),
     body: JSON.stringify({
       user: { client_user_id: userId },
       client_name: clientName,
@@ -123,7 +125,7 @@ export async function exchangePublicToken(
 ): Promise<{ accessToken: string; itemId: string }> {
   const resp = await fetch(`${getBaseUrl()}/item/public_token/exchange`, {
     method: 'POST',
-    headers: plaidHeaders(),
+    headers: await plaidHeaders(),
     body: JSON.stringify({ public_token: publicToken })
   });
 
@@ -244,7 +246,7 @@ export async function consumeLinkSession(sessionId: string, db: Firestore): Prom
 export async function getBalances(accessToken: string): Promise<PlaidAccount[]> {
   const resp = await fetch(`${getBaseUrl()}/accounts/balance/get`, {
     method: 'POST',
-    headers: plaidHeaders(),
+    headers: await plaidHeaders(),
     body: JSON.stringify({ access_token: accessToken })
   });
 
@@ -291,7 +293,7 @@ export async function getTransactions(
 
   const resp = await fetch(`${getBaseUrl()}/transactions/get`, {
     method: 'POST',
-    headers: plaidHeaders(),
+    headers: await plaidHeaders(),
     body: JSON.stringify({
       access_token: accessToken,
       start_date: startDate,

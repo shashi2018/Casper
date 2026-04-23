@@ -13,6 +13,7 @@
 
 import { Firestore } from '@google-cloud/firestore';
 import { getLogger } from '../utils/logger';
+import { loadSecret } from '../utils/load-secret';
 
 const logger = getLogger();
 
@@ -54,12 +55,11 @@ export interface FitbitDailySummary {
 // Credentials
 // ---------------------------------------------------------------------------
 
-function getCredentials(): { clientId: string; clientSecret: string } {
-  const clientId = process.env.FITBIT_CLIENT_ID;
-  const clientSecret = process.env.FITBIT_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    throw new Error('Fitbit credentials not configured (FITBIT_CLIENT_ID / FITBIT_CLIENT_SECRET)');
-  }
+async function getCredentials(): Promise<{ clientId: string; clientSecret: string }> {
+  const [clientId, clientSecret] = await Promise.all([
+    loadSecret('FITBIT_CLIENT_ID'),
+    loadSecret('FITBIT_CLIENT_SECRET')
+  ]);
   return { clientId, clientSecret };
 }
 
@@ -74,8 +74,8 @@ function basicAuthHeader(clientId: string, clientSecret: string): string {
 /**
  * Build the Fitbit OAuth authorization URL.
  */
-export function buildAuthorizationUrl(redirectUri: string, state: string): string {
-  const { clientId } = getCredentials();
+export async function buildAuthorizationUrl(redirectUri: string, state: string): Promise<string> {
+  const { clientId } = await getCredentials();
   const scopes = ['activity', 'heartrate', 'sleep', 'weight', 'profile'].join(' ');
   const params = new URLSearchParams({
     client_id: clientId,
@@ -95,7 +95,7 @@ export async function exchangeCode(
   code: string,
   redirectUri: string
 ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number; fitbitUserId: string }> {
-  const { clientId, clientSecret } = getCredentials();
+  const { clientId, clientSecret } = await getCredentials();
 
   const resp = await fetch(FITBIT_TOKEN_URL, {
     method: 'POST',
@@ -137,7 +137,7 @@ export async function exchangeCode(
 export async function refreshAccessToken(
   refreshToken: string
 ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number }> {
-  const { clientId, clientSecret } = getCredentials();
+  const { clientId, clientSecret } = await getCredentials();
 
   const resp = await fetch(FITBIT_TOKEN_URL, {
     method: 'POST',

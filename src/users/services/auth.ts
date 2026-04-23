@@ -9,6 +9,7 @@
 
 import * as crypto from 'crypto';
 import * as jwt from 'jsonwebtoken';
+import { loadSecret } from '../../utils/secrets/load-secret';
 import { UserRepository } from '../database/repository';
 import { 
   UserDocument,
@@ -65,12 +66,12 @@ export function generateToken(length: number = 32): string {
 /**
  * Generate JWT tokens
  */
-export function generateJwtTokens(
+export async function generateJwtTokens(
   userId: string,
   role: UserRole,
   config: UserManagementConfig,
   options?: { sessionId?: string; mfaVerified?: boolean }
-): TokenPair {
+): Promise<TokenPair> {
   const now = Math.floor(Date.now() / 1000);
   const jti = generateToken(16);
   
@@ -100,9 +101,7 @@ export function generateJwtTokens(
     exp: now + config.jwt.refreshTokenExpiry
   };
 
-  // For development, use a simple secret
-  // In production, this should come from Secret Manager
-  const secret = process.env.JWT_SECRET || 'casper-dev-secret-change-in-production';
+  const secret = await loadSecret('JWT_SECRET');
 
   const accessToken = jwt.sign(accessTokenPayload, secret, { algorithm: config.jwt.algorithm });
   const refreshToken = jwt.sign(refreshTokenPayload, secret, { algorithm: config.jwt.algorithm });
@@ -117,9 +116,9 @@ export function generateJwtTokens(
 /**
  * Verify a JWT token
  */
-export function verifyJwtToken(token: string, config: UserManagementConfig): JwtPayload {
-  const secret = process.env.JWT_SECRET || 'casper-dev-secret-change-in-production';
-  
+export async function verifyJwtToken(token: string, config: UserManagementConfig): Promise<JwtPayload> {
+  const secret = await loadSecret('JWT_SECRET');
+
   try {
     const payload = jwt.verify(token, secret, {
       issuer: config.jwt.issuer,
@@ -243,7 +242,7 @@ export class AuthService {
     // Generate tokens if no email verification needed
     let tokens: TokenPair | undefined;
     if (user.status === UserStatus.ACTIVE) {
-      tokens = generateJwtTokens(user.id, user.role, this.config);
+      tokens = await generateJwtTokens(user.id, user.role, this.config);
     }
 
     return { user, tokens };
@@ -372,7 +371,7 @@ export class AuthService {
     });
 
     // Generate tokens
-    const tokens = generateJwtTokens(user.id, user.role, this.config, {
+    const tokens = await generateJwtTokens(user.id, user.role, this.config, {
       mfaVerified: user.mfa?.enabled ? true : undefined
     });
 
@@ -550,9 +549,9 @@ export class AuthService {
   /**
    * Refresh access token
    */
-  refreshToken(refreshToken: string): TokenPair {
-    const payload = verifyJwtToken(refreshToken, this.config) as RefreshTokenPayload;
-    
+  async refreshToken(refreshToken: string): Promise<TokenPair> {
+    const payload = await verifyJwtToken(refreshToken, this.config) as RefreshTokenPayload;
+
     if (payload.type !== 'refresh') {
       throw new UserError('Invalid token type', UserErrorType.INVALID_TOKEN);
     }

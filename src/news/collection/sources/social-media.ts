@@ -7,11 +7,7 @@ import { NewsArticle, NewsSource, SourceType, NewsCategory, NewsQuery, Paginated
 import { DEFAULT_SOURCES } from '../../config';
 import { generateArticleId } from '../../utils/helpers';
 import { NewsSourceBase } from './base';
-
-// Declare process.env for TypeScript
-declare const process: {
-  env: Record<string, string | undefined>;
-};
+import { loadSecret } from '../../../utils/secrets/load-secret';
 
 /**
  * Twitter API response tweet
@@ -69,7 +65,7 @@ export class SocialMediaSource extends NewsSourceBase {
       id: 'twitter',
       type: SourceType.SOCIAL_MEDIA,
       enabled: false, // Requires additional setup
-      apiKey: bearerToken || process.env.TWITTER_BEARER_TOKEN,
+      apiKey: bearerToken || undefined,
       rateLimit: defaultConfig?.rateLimit || 450,
       retryAttempts: defaultConfig?.retryAttempts || 3,
       timeout: defaultConfig?.timeout || 10000,
@@ -78,7 +74,7 @@ export class SocialMediaSource extends NewsSourceBase {
     };
     super(sourceConfig);
 
-    this.bearerToken = bearerToken || process.env.TWITTER_BEARER_TOKEN || '';
+    this.bearerToken = bearerToken || '';
     this.sourceInfo = {
       id: 'twitter',
       name: 'Twitter/X',
@@ -114,7 +110,7 @@ export class SocialMediaSource extends NewsSourceBase {
    */
   async fetchNews(query: NewsQuery): Promise<PaginatedNewsResponse> {
     if (!this.bearerToken) {
-      throw new Error('Twitter Bearer Token not configured');
+      this.bearerToken = await loadSecret('TWITTER_BEARER_TOKEN');
     }
 
     if (!this.isEnabled()) {

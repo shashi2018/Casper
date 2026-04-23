@@ -27,7 +27,6 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
     id: 'newsapi',
     type: SourceType.NEWS_API,
     enabled: true,
-    apiKey: process.env.NEWS_API_KEY,
     rateLimit: 100, // requests per minute
     retryAttempts: 3,
     timeout: 10000,
@@ -74,7 +73,6 @@ export const DEFAULT_SOURCES: SourceConfig[] = [
     id: 'twitter',
     type: SourceType.SOCIAL_MEDIA,
     enabled: false, // Requires additional setup
-    apiKey: process.env.TWITTER_API_KEY,
     rateLimit: 450,
     retryAttempts: 3,
     timeout: 10000,

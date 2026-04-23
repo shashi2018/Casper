@@ -57,7 +57,6 @@ export function buildTravelConfig(): TravelAPIConfig {
   return {
     numbeoApiKey: process.env.NUMBEO_API_KEY,
     expatistanApiKey: process.env.EXPATISTAN_API_KEY,
-    exchangeRateApiKey: process.env.EXCHANGE_RATE_API_KEY,
     iataApiKey: process.env.IATA_API_KEY,
     governmentAPIs: {
       ...defaultAPIConfig.governmentAPIs,

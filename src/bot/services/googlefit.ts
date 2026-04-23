@@ -16,6 +16,7 @@
 import crypto from 'crypto';
 import { Firestore } from '@google-cloud/firestore';
 import { getLogger } from '../utils/logger';
+import { loadSecret } from '../utils/load-secret';
 
 const logger = getLogger();
 
@@ -56,12 +57,11 @@ export interface FitDailySummary {
 // Credentials
 // ---------------------------------------------------------------------------
 
-function getCredentials(): { clientId: string; clientSecret: string } {
-  const clientId = process.env.GOOGLE_OAUTH_CLIENT_ID;
-  const clientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    throw new Error('Google OAuth credentials not configured');
-  }
+async function getCredentials(): Promise<{ clientId: string; clientSecret: string }> {
+  const [clientId, clientSecret] = await Promise.all([
+    loadSecret('GOOGLE_OAUTH_CLIENT_ID'),
+    loadSecret('GOOGLE_OAUTH_CLIENT_SECRET')
+  ]);
   return { clientId, clientSecret };
 }
 
@@ -72,8 +72,8 @@ function getCredentials(): { clientId: string; clientSecret: string } {
 /**
  * Build the Google OAuth authorization URL with Fitness scopes.
  */
-export function buildAuthorizationUrl(redirectUri: string, state: string): string {
-  const { clientId } = getCredentials();
+export async function buildAuthorizationUrl(redirectUri: string, state: string): Promise<string> {
+  const { clientId } = await getCredentials();
   const params = new URLSearchParams({
     client_id: clientId,
     response_type: 'code',
@@ -93,7 +93,7 @@ export async function exchangeCode(
   code: string,
   redirectUri: string
 ): Promise<{ accessToken: string; refreshToken: string; expiresIn: number; email: string }> {
-  const { clientId, clientSecret } = getCredentials();
+  const { clientId, clientSecret } = await getCredentials();
 
   const resp = await fetch(GOOGLE_TOKEN_URL, {
     method: 'POST',
@@ -144,7 +144,7 @@ export async function exchangeCode(
 export async function refreshAccessToken(
   refreshToken: string
 ): Promise<{ accessToken: string; expiresIn: number }> {
-  const { clientId, clientSecret } = getCredentials();
+  const { clientId, clientSecret } = await getCredentials();
 
   const resp = await fetch(GOOGLE_TOKEN_URL, {
     method: 'POST',

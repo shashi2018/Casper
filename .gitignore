@@ -8,7 +8,7 @@ dist/
 !.env.example
 *.key
 *.pem
-secrets/
+/secrets/
 
 # GCP service account credentials
 *.json.key

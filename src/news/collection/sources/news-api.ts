@@ -7,11 +7,7 @@ import { NewsArticle, NewsSource, SourceType, NewsCategory, NewsQuery, Paginated
 import { DEFAULT_SOURCES } from '../../config';
 import { generateArticleId } from '../../utils/helpers';
 import { NewsSourceBase } from './base';
-
-// Declare process.env for TypeScript
-declare const process: {
-  env: Record<string, string | undefined>;
-};
+import { loadSecret } from '../../../utils/secrets/load-secret';
 
 interface NewsApiResponse {
   status: string;
@@ -46,7 +42,7 @@ export class NewsApiSource extends NewsSourceBase {
       id: 'newsapi',
       type: SourceType.NEWS_API,
       enabled: true,
-      apiKey: apiKey || process.env.NEWS_API_KEY,
+      apiKey: apiKey || undefined,
       rateLimit: defaultConfig?.rateLimit || 100,
       retryAttempts: defaultConfig?.retryAttempts || 3,
       timeout: defaultConfig?.timeout || 10000,
@@ -55,7 +51,7 @@ export class NewsApiSource extends NewsSourceBase {
     };
     super(sourceConfig);
 
-    this.apiKey = apiKey || process.env.NEWS_API_KEY || '';
+    this.apiKey = apiKey || '';
     this.sourceInfo = {
       id: 'newsapi',
       name: 'NewsAPI',
@@ -91,7 +87,7 @@ export class NewsApiSource extends NewsSourceBase {
    */
   async fetchNews(query: NewsQuery): Promise<PaginatedNewsResponse> {
     if (!this.apiKey) {
-      throw new Error('NewsAPI key not configured');
+      this.apiKey = await loadSecret('NEWS_API_KEY');
     }
 
     if (!this.isEnabled()) {
@@ -276,7 +272,7 @@ export class NewsApiSource extends NewsSourceBase {
    */
   async getSources(): Promise<NewsSource[]> {
     if (!this.apiKey) {
-      throw new Error('NewsAPI key not configured');
+      this.apiKey = await loadSecret('NEWS_API_KEY');
     }
 
     const url = `${this.baseUrl}/sources?apiKey=${this.apiKey}`;
@@ -287,7 +283,7 @@ export class NewsApiSource extends NewsSourceBase {
         if (!res.ok) {
           throw new Error(`NewsAPI sources request failed: ${res.statusText}`);
         }
-        return res.json();
+        return res.json() as Promise<{ status: string; sources: Array<{ id: string; name: string; category: string; language: string; country: string }> }>;
       }
     );
 

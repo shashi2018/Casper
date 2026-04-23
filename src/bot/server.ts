@@ -10,8 +10,10 @@
  * @module @casper/bot/server
  */
 
+import http from 'http';
 import express from 'express';
 import type { Express, Request, Response, NextFunction } from 'express';
+import { attachVoiceWebSocket } from './voice/websocket';
 import helmet from 'helmet';
 import { Firestore } from '@google-cloud/firestore';
 import { WebhookHandler } from './webhook/handler';
@@ -19,6 +21,7 @@ import { createWebhookMiddleware, createHealthCheck } from './webhook/middleware
 import { createUserRateLimiter } from './rate-limiting/middleware';
 import { createRateLimitConfig } from './rate-limiting/config';
 import { getLogger, logInfo, logError } from './utils/logger';
+import { loadSecret } from './utils/load-secret';
 import { BotConfig } from './types/telegram';
 import {
   getLinkSession,
@@ -271,7 +274,7 @@ export function createServer(
         await consumeLinkSession(sessionId, db);
 
         // Notify the user in Telegram
-        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        const botToken = await loadSecret('TELEGRAM_BOT_TOKEN').catch(() => '');
         if (botToken) {
           const chatId = session.userId; // Telegram user ID == chat ID for DMs
           const bank = institutionName || 'your bank';
@@ -336,7 +339,7 @@ export function createServer(
         await consumeFitbitSession(sessionId, db);
 
         // Telegram notification
-        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        const botToken = await loadSecret('TELEGRAM_BOT_TOKEN').catch(() => '');
         if (botToken) {
           await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: 'POST',
@@ -397,7 +400,7 @@ export function createServer(
         await consumeGoogleFitSession(sessionId, db);
 
         // Telegram notification
-        const botToken = process.env.TELEGRAM_BOT_TOKEN;
+        const botToken = await loadSecret('TELEGRAM_BOT_TOKEN').catch(() => '');
         if (botToken) {
           await fetch(`https://api.telegram.org/bot${botToken}/sendMessage`, {
             method: 'POST',
@@ -452,11 +455,14 @@ export async function startServer(app: Express, config: BotConfig): Promise<void
   const host = config.host || '0.0.0.0';
 
   return new Promise((resolve, reject) => {
-    const server = app.listen(port, host, () => {
+    const server = http.createServer(app);
+
+    server.listen(port, host, () => {
       logInfo(`Bot server started on ${host}:${port}`, {
         environment: config.environment,
         webhookPath: config.webhookPath
       });
+      attachVoiceWebSocket(server);
       resolve();
     });
 
