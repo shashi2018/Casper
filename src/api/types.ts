@@ -207,10 +207,19 @@ export const DEFAULT_AUTH_CONFIG: AuthConfig = {
 
 /**
  * Default CORS configuration
+ *
+ * Origins are read from CORS_ALLOWED_ORIGINS (comma-separated).
+ * In development, falls back to http://localhost:3000.
+ * Wildcard origin ('*') with credentials is never permitted.
  */
 export const DEFAULT_CORS_CONFIG: CorsConfig = {
   enabled: true,
-  origins: ['*'],
+  origins: (() => {
+    const env = process.env.CORS_ALLOWED_ORIGINS;
+    if (env) return env.split(',').map(o => o.trim()).filter(Boolean);
+    if (process.env.NODE_ENV === 'development') return ['http://localhost:3000'];
+    return [];
+  })(),
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'PATCH', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'X-API-Key'],
   exposedHeaders: ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'],

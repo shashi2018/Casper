@@ -33,7 +33,14 @@ export class CorsMiddleware {
   private readonly logger: ServiceLogger;
 
   constructor(config?: Partial<CorsConfig>, logger?: ServiceLogger) {
-    this.config = { ...DEFAULT_CORS_CONFIG, ...config };
+    const merged = { ...DEFAULT_CORS_CONFIG, ...config };
+    if (merged.credentials && merged.origins.includes('*')) {
+      throw new Error(
+        'CORS misconfiguration: wildcard origin (*) cannot be combined with credentials: true. ' +
+        'Set explicit origins in CORS_ALLOWED_ORIGINS.'
+      );
+    }
+    this.config = merged;
     this.logger = logger || defaultLogger;
   }
 
