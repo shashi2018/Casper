@@ -175,11 +175,11 @@ function buildPlaidLinkPage(linkToken: string, sessionId: string, callbackUrl: s
 /**
  * Create and configure Express.js server.
  */
-export function createServer(
+export async function createServer(
   webhookHandler: WebhookHandler,
   config: BotConfig,
   db?: Firestore
-): Express {
+): Promise<Express> {
   const app = express();
   const logger = getLogger();
 
@@ -426,10 +426,24 @@ export function createServer(
   // Telegram webhook
   // -------------------------------------------------------------------------
 
+  // Load webhook secret — required in production, optional in dev/test.
+  const isProduction = process.env.NODE_ENV === 'production';
+  let webhookSecret: string | undefined;
+  try {
+    webhookSecret = await loadSecret('TELEGRAM_WEBHOOK_SECRET');
+  } catch {
+    if (isProduction) {
+      throw new Error(
+        'TELEGRAM_WEBHOOK_SECRET is required in production — add it to GCP Secret Manager.'
+      );
+    }
+    // Dev/test: proceed without a secret token (IP validation is also off).
+  }
+
   const webhookMiddleware = createWebhookMiddleware(webhookHandler, {
     path: config.webhookPath,
-    secretToken: process.env.WEBHOOK_SECRET_TOKEN,
-    validateIP: false
+    secretToken: webhookSecret,
+    validateIP: isProduction
   });
   app.post(config.webhookPath, webhookMiddleware);
 

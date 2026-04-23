@@ -118,7 +118,7 @@ export async function startBot(): Promise<void> {
     logger.info('Webhook handler initialized');
 
     // Create and start Express server (pass Firestore for Plaid Link routes)
-    const app = createServer(webhookHandler, config, firestore);
+    const app = await createServer(webhookHandler, config, firestore);
     await startServer(app, config);
 
     logger.info('Casper Telegram Bot started successfully');

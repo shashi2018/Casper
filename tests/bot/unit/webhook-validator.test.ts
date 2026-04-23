@@ -4,7 +4,7 @@
  * Unit tests for the webhook validator module.
  */
 
-import { validateWebhookRequest, validateSecretToken, isTelegramIP } from '../../src/bot/webhook/validator';
+import { validateWebhookRequest, validateSecretToken, isTelegramIP } from '../../../src/bot/webhook/validator';
 
 describe('Webhook Validator', () => {
   describe('validateWebhookRequest', () => {

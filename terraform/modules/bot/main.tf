@@ -64,7 +64,7 @@ resource "google_cloud_run_v2_service" "bot_service" {
       }
 
       env {
-        name  = "WEBHOOK_SECRET_TOKEN"
+        name  = "TELEGRAM_WEBHOOK_SECRET"
         value_source {
           secret_key_ref {
             secret  = var.webhook_secret_name
