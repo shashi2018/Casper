@@ -7,6 +7,26 @@
 // Increase default timeout for async operations
 jest.setTimeout(30000);
 
+// Provide stub values for secrets in test environment.
+// loadSecret() reads from process.env when NODE_ENV=test.
+// These are not real credentials — tests must never reach Secret Manager.
+const testSecrets: Record<string, string> = {
+  JWT_SECRET: 'test-jwt-secret-minimum-32-chars-padding',
+  TELEGRAM_BOT_TOKEN: 'test:telegram-bot-token',
+  PLAID_CLIENT_ID: 'test-plaid-client-id',
+  PLAID_SECRET: 'test-plaid-secret',
+  FITBIT_CLIENT_ID: 'test-fitbit-client-id',
+  FITBIT_CLIENT_SECRET: 'test-fitbit-client-secret',
+  GOOGLE_OAUTH_CLIENT_ID: 'test-google-oauth-client-id',
+  GOOGLE_OAUTH_CLIENT_SECRET: 'test-google-oauth-client-secret',
+  NEWS_API_KEY: 'test-news-api-key',
+  TWITTER_BEARER_TOKEN: 'test-twitter-bearer-token',
+  EXCHANGE_RATE_API_KEY: 'test-exchange-rate-api-key',
+};
+for (const [key, value] of Object.entries(testSecrets)) {
+  if (!process.env[key]) process.env[key] = value;
+}
+
 // Global test utilities
 declare global {
   namespace jest {

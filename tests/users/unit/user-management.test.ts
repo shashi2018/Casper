@@ -181,43 +181,43 @@ describe('User Management System', () => {
       expect(token.length).toBe(32); // 16 bytes = 32 hex chars
     });
 
-    test('should generate JWT tokens', () => {
+    test('should generate JWT tokens', async () => {
       const config = buildUserManagementConfig();
-      const tokens = generateJwtTokens('user-123', UserRole.USER, config);
-      
+      const tokens = await generateJwtTokens('user-123', UserRole.USER, config);
+
       expect(tokens.accessToken).toBeDefined();
       expect(tokens.refreshToken).toBeDefined();
       expect(tokens.expiresIn).toBe(config.jwt.accessTokenExpiry);
     });
 
-    test('should verify JWT token', () => {
+    test('should verify JWT token', async () => {
       const config = buildUserManagementConfig();
-      const tokens = generateJwtTokens('user-123', UserRole.USER, config);
-      
-      const payload = verifyJwtToken(tokens.accessToken, config);
-      
+      const tokens = await generateJwtTokens('user-123', UserRole.USER, config);
+
+      const payload = await verifyJwtToken(tokens.accessToken, config);
+
       expect(payload.sub).toBe('user-123');
       expect(payload.role).toBe(UserRole.USER);
     });
 
-    test('should include MFA flag in token', () => {
+    test('should include MFA flag in token', async () => {
       const config = buildUserManagementConfig();
-      const tokens = generateJwtTokens('user-123', UserRole.USER, config, {
+      const tokens = await generateJwtTokens('user-123', UserRole.USER, config, {
         mfaVerified: true
       });
-      
-      const payload = verifyJwtToken(tokens.accessToken, config) as any;
+
+      const payload = await verifyJwtToken(tokens.accessToken, config) as any;
       expect(payload.mfa_verified).toBe(true);
     });
 
-    test('should include session ID in token', () => {
+    test('should include session ID in token', async () => {
       const config = buildUserManagementConfig();
       const sessionId = 'session-456';
-      const tokens = generateJwtTokens('user-123', UserRole.USER, config, {
+      const tokens = await generateJwtTokens('user-123', UserRole.USER, config, {
         sessionId
       });
-      
-      const payload = verifyJwtToken(tokens.accessToken, config) as any;
+
+      const payload = await verifyJwtToken(tokens.accessToken, config) as any;
       expect(payload.sid).toBe(sessionId);
     });
   });

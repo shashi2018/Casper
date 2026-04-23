@@ -15,16 +15,22 @@
     "@google-cloud/kms": "^4.5.0",
     "@google-cloud/logging-winston": "^6.0.0",
     "@google-cloud/secret-manager": "^5.6.0",
+    "@google-cloud/speech": "^7.3.0",
     "dotenv": "^17.4.1",
     "express": "^5.2.1",
     "express-rate-limit": "^7.1.5",
+    "firebase-admin": "^13.8.0",
     "helmet": "^7.1.0",
     "jsonwebtoken": "^9.0.3",
     "node-telegram-bot-api": "^0.64.0",
     "plaid": "^41.4.0",
     "redis": "^4.6.0",
     "winston": "^3.11.0",
+    "ws": "^8.20.0",
     "zod": "^3.22.4"
+  },
+  "overrides": {
+    "form-data": "^4.0.4"
   },
   "devDependencies": {
     "@types/express": "^5.0.6",
@@ -32,6 +38,7 @@
     "@types/jsonwebtoken": "^9.0.10",
     "@types/node": "^25.5.2",
     "@types/node-telegram-bot-api": "^0.64.3",
+    "@types/ws": "^8.18.1",
     "jest": "^30.3.0",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.9.3"

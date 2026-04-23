@@ -29,33 +29,30 @@ declare global {
 export function authMiddleware(req: Request, res: Response, next: NextFunction): void {
   const config = getUserManagementConfig();
   const logger = getLogger();
-  
-  try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader) {
-      res.status(401).json({ error: 'Authorization header required' });
-      return;
-    }
 
-    const [scheme, token] = authHeader.split(' ');
-    if (scheme !== 'Bearer' || !token) {
-      res.status(401).json({ error: 'Invalid authorization format. Use: Bearer <token>' });
-      return;
-    }
+  const authHeader = req.headers.authorization;
+  if (!authHeader) {
+    res.status(401).json({ error: 'Authorization header required' });
+    return;
+  }
 
-    const payload = verifyJwtToken(token, config);
+  const [scheme, token] = authHeader.split(' ');
+  if (scheme !== 'Bearer' || !token) {
+    res.status(401).json({ error: 'Invalid authorization format. Use: Bearer <token>' });
+    return;
+  }
+
+  verifyJwtToken(token, config).then(payload => {
     req.user = payload;
-    
     logger.debug('User authenticated', { userId: payload.sub, role: payload.role });
-    
     next();
-  } catch (error) {
+  }).catch((error: unknown) => {
     if (error instanceof UserError) {
       res.status(401).json({ error: error.message, type: error.type });
     } else {
       res.status(401).json({ error: 'Invalid or expired token' });
     }
-  }
+  });
 }
 
 /**
@@ -63,21 +60,24 @@ export function authMiddleware(req: Request, res: Response, next: NextFunction):
  */
 export function optionalAuthMiddleware(req: Request, res: Response, next: NextFunction): void {
   const config = getUserManagementConfig();
-  
-  try {
-    const authHeader = req.headers.authorization;
-    if (authHeader) {
-      const [scheme, token] = authHeader.split(' ');
-      if (scheme === 'Bearer' && token) {
-        const payload = verifyJwtToken(token, config);
-        req.user = payload;
-      }
-    }
-  } catch {
-    // Ignore errors for optional auth
+
+  const authHeader = req.headers.authorization;
+  if (!authHeader) {
+    next();
+    return;
   }
-  
-  next();
+
+  const [scheme, token] = authHeader.split(' ');
+  if (scheme !== 'Bearer' || !token) {
+    next();
+    return;
+  }
+
+  verifyJwtToken(token, config).then(payload => {
+    req.user = payload;
+  }).catch(() => {
+    // Ignore errors for optional auth
+  }).finally(() => next());
 }
 
 /**

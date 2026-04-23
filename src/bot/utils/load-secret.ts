@@ -9,7 +9,7 @@ const cache = new Map<string, string>();
  * Results are cached in memory for the lifetime of the process.
  */
 export async function loadSecret(name: string): Promise<string> {
-  if (process.env.NODE_ENV === 'development') {
+  if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test') {
     const val = process.env[name];
     if (!val) throw new Error(`Secret '${name}' not found in process.env (development mode)`);
     return val;
