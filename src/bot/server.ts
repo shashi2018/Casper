@@ -14,6 +14,7 @@ import http from 'http';
 import express from 'express';
 import type { Express, Request, Response, NextFunction } from 'express';
 import { attachVoiceWebSocket } from './voice/websocket';
+import { createOrchestratorRouter } from '../orchestrator/route';
 import helmet from 'helmet';
 import { Firestore } from '@google-cloud/firestore';
 import { WebhookHandler } from './webhook/handler';
@@ -447,6 +448,9 @@ export async function createServer(
     validateIP: isProduction
   });
   app.post(config.webhookPath, webhookMiddleware);
+
+  // Orchestrator route — JWT-gated, 30s timeout
+  app.use('/orchestrator', createOrchestratorRouter(db));
 
   // 404 handler
   app.use((req: Request, res: Response) => {

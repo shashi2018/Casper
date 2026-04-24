@@ -12,7 +12,8 @@ import { CommandRouter } from '../commands/router';
 import { SessionManager } from '../session/manager';
 import { getLogger, logError, logDebug } from '../utils/logger';
 import { BotError, withErrorHandling } from '../utils/errors';
-import { askGemini } from '../services/gemini';
+import { Firestore } from '@google-cloud/firestore';
+import { orchestrate } from '../../orchestrator/orchestrate';
 
 /**
  * Webhook handler configuration
@@ -44,14 +45,18 @@ export class WebhookHandler {
   private commandRouter: CommandRouter;
   private sessionManager: SessionManager;
 
+  private db?: Firestore;
+
   constructor(
     config: WebhookHandlerConfig,
     commandRouter: CommandRouter,
-    sessionManager: SessionManager
+    sessionManager: SessionManager,
+    db?: Firestore
   ) {
     this.config = config;
     this.commandRouter = commandRouter;
     this.sessionManager = sessionManager;
+    this.db = db;
   }
 
   /**
@@ -140,39 +145,34 @@ export class WebhookHandler {
   }
 
   /**
-   * Handle regular (non-command) message — route to Gemini
+   * Handle regular (non-command) message — route to orchestrator
    */
   private async handleRegularMessage(
     message: TelegramMessage,
     user: TelegramUser,
     chat: TelegramChat,
-    session: UserSession
+    _session: UserSession
   ): Promise<void> {
     if (!message.text) return;
 
-    // Save to session history
-    await this.sessionManager.addToHistory(user.id.toString(), {
-      type: 'message',
-      content: message.text
-    });
-
+    const logger = getLogger();
     try {
-      const history = (session.data?.conversationHistory as Array<{role: 'user'|'model'; text: string}> || []);
-      const response = await askGemini(message.text, history);
+      const response = await orchestrate(
+        {
+          userId: user.id.toString(),
+          inputText: message.text,
+          channel: 'telegram',
+        },
+        this.db
+      );
 
-      // Persist conversation context in session
-      const updatedHistory = [
-        ...history,
-        { role: 'user' as const, text: message.text },
-        { role: 'model' as const, text: response }
-      ].slice(-20);
-
-      if (!session.data) session.data = {};
-      session.data.conversationHistory = updatedHistory;
-
-      await this.sendMessage(chat.id, response, { parse_mode: 'Markdown' });
+      const parseMode = response.renderingHints?.markdown !== false ? 'Markdown' : undefined;
+      await this.sendMessage(chat.id, response.text, parseMode ? { parse_mode: parseMode } : undefined);
     } catch (err) {
-      logError('Gemini request failed', err as Error, { userId: user.id.toString() });
+      logger.error('Orchestrator failed for Telegram message', {
+        error: err instanceof Error ? err.message : String(err),
+        userId: user.id.toString(),
+      });
       await this.sendMessage(
         chat.id,
         'Sorry, I couldn\'t process that right now. Try /help to see available commands.'

@@ -23,6 +23,8 @@ const testSecrets: Record<string, string> = {
   TWITTER_BEARER_TOKEN: 'test-twitter-bearer-token',
   EXCHANGE_RATE_API_KEY: 'test-exchange-rate-api-key',
   TELEGRAM_WEBHOOK_SECRET: 'test-webhook-secret-token',
+  OPENROUTER_API_KEY: 'test-openrouter-api-key',
+  ANTHROPIC_API_KEY: 'test-anthropic-api-key',
 };
 for (const [key, value] of Object.entries(testSecrets)) {
   if (!process.env[key]) process.env[key] = value;

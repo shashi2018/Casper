@@ -113,7 +113,8 @@ export async function startBot(): Promise<void> {
         adminUserIds: config.adminUserIds
       },
       commandRouter,
-      sessionManager
+      sessionManager,
+      firestore
     );
     logger.info('Webhook handler initialized');
 
