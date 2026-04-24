@@ -14,6 +14,7 @@ import { getLogger, logError, logDebug } from '../utils/logger';
 import { BotError, withErrorHandling } from '../utils/errors';
 import { Firestore } from '@google-cloud/firestore';
 import { orchestrate } from '../../orchestrator/orchestrate';
+import { isAutonomyCallback, routeAutonomyCallback } from '../../autonomy/callbackHandler';
 
 /**
  * Webhook handler configuration
@@ -190,9 +191,22 @@ export class WebhookHandler {
     await this.answerCallbackQuery(callbackQuery.id);
 
     // Process callback data
-    if (callbackQuery.data) {
-      // Route to appropriate callback handler
-      logDebug('Callback data received', { data: callbackQuery.data });
+    if (callbackQuery.data && this.db) {
+      const data: string = callbackQuery.data;
+      const fromId: number = callbackQuery.from?.id ?? 0;
+      const chatId: number = callbackQuery.message?.chat?.id ?? fromId;
+
+      if (isAutonomyCallback(data)) {
+        await routeAutonomyCallback(
+          data,
+          fromId,
+          chatId,
+          (id, text) => this.sendMessage(id, text, { parse_mode: 'Markdown' }),
+          this.db
+        );
+      } else {
+        logDebug('Callback data received (unhandled)', { data });
+      }
     }
   }
 
