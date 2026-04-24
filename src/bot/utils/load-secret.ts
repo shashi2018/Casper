@@ -9,10 +9,13 @@ const cache = new Map<string, string>();
  * Results are cached in memory for the lifetime of the process.
  */
 export async function loadSecret(name: string): Promise<string> {
+  // Cloud Run injects secrets as env vars via secretRef bindings; always prefer
+  // process.env so the Secret Manager name mismatch (casper-* prefix) never bites.
+  const envVal = process.env[name];
+  if (envVal) return envVal;
+
   if (process.env.NODE_ENV === 'development' || process.env.NODE_ENV === 'test') {
-    const val = process.env[name];
-    if (!val) throw new Error(`Secret '${name}' not found in process.env (development mode)`);
-    return val;
+    throw new Error(`Secret '${name}' not found in process.env (development/test mode)`);
   }
 
   if (cache.has(name)) {
