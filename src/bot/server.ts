@@ -15,6 +15,7 @@ import express from 'express';
 import type { Express, Request, Response, NextFunction } from 'express';
 import { attachVoiceWebSocket } from './voice/websocket';
 import { createOrchestratorRouter } from '../orchestrator/route';
+import { createJobsRouter } from '../jobs/router';
 import helmet from 'helmet';
 import { Firestore } from '@google-cloud/firestore';
 import { WebhookHandler } from './webhook/handler';
@@ -452,6 +453,9 @@ export async function createServer(
   // Orchestrator route — JWT-gated, 30s timeout
   app.use('/orchestrator', createOrchestratorRouter(db));
 
+  // Scheduled job endpoints — Cloud Scheduler auth
+  if (db) app.use('/jobs', createJobsRouter(db));
+
   // 404 handler
   app.use((req: Request, res: Response) => {
     res.status(404).json({ error: 'Not found' });
@@ -469,7 +473,7 @@ export async function createServer(
 /**
  * Start the Express server.
  */
-export async function startServer(app: Express, config: BotConfig): Promise<void> {
+export async function startServer(app: Express, config: BotConfig, db?: Firestore): Promise<void> {
   const port = config.port || parseInt(process.env.PORT || '8080', 10);
   const host = config.host || '0.0.0.0';
 

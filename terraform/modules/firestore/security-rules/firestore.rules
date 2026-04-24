@@ -115,6 +115,20 @@ service cloud.firestore {
         allow update: if isOwner(userId) || hasRole('autonomy_service');
         allow delete: if isAdmin();
       }
+
+      // Memory subcollections — user reads/writes their own long-term memory
+      match /memory/{category}/items/{itemId} {
+        allow read: if isOwner(userId);
+        allow create: if isOwner(userId) || hasRole('memory_service');
+        allow update: if isOwner(userId) || hasRole('memory_service');
+        allow delete: if isOwner(userId);
+      }
+
+      // Calendar events cached from Google Calendar
+      match /calendar_events/{eventId} {
+        allow read: if isOwner(userId);
+        allow write: if hasRole('calendar_sync_service');
+      }
     }
     
     // ============================================================

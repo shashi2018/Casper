@@ -1,6 +1,7 @@
 import crypto from 'crypto';
 import { Firestore } from '@google-cloud/firestore';
 import { loadWorkspace } from './workspace/loader';
+import { loadMemorySlice } from '../memory/loader';
 import { callLLM } from './llm/client';
 import { OrchestratorRequest, OrchestratorResponse } from './types';
 import { getLogger } from '../bot/utils/logger';
@@ -31,9 +32,17 @@ export async function orchestrate(
 
   const { llmResult } = await Promise.race([
     (async () => {
-      const workspace = await loadWorkspace(request.userId, db);
+      const [workspace, memory] = await Promise.all([
+        loadWorkspace(request.userId, db),
+        db ? loadMemorySlice(request.userId, db) : Promise.resolve(null),
+      ]);
+
+      const systemPrompt = memory?.compiled
+        ? `${workspace.concatenated}\n\n${memory.compiled}`
+        : workspace.concatenated;
+
       const llmResult = await callLLM({
-        systemPrompt: workspace.concatenated,
+        systemPrompt,
         userMessage: request.inputText,
         taskType: 'default',
       });

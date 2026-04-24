@@ -18,6 +18,8 @@ import { createServer, startServer } from './server';
 import { getLogger, logInfo, logError } from './utils/logger';
 import { loadSecret } from './utils/load-secret';
 import { BotConfig } from './types/telegram';
+import TelegramBot from 'node-telegram-bot-api';
+import { setBotInstance } from '../autonomy/proposeAction';
 
 /**
  * Create bot configuration, loading secrets from Secret Manager.
@@ -118,9 +120,14 @@ export async function startBot(): Promise<void> {
     );
     logger.info('Webhook handler initialized');
 
+    // Wire bot instance for autonomy push proposals
+    const proactiveBot = new TelegramBot(config.botToken, { polling: false });
+    setBotInstance(proactiveBot);
+    logger.info('Autonomy bot instance registered');
+
     // Create and start Express server (pass Firestore for Plaid Link routes)
     const app = await createServer(webhookHandler, config, firestore);
-    await startServer(app, config);
+    await startServer(app, config, firestore);
 
     logger.info('Casper Telegram Bot started successfully');
   } catch (error) {
