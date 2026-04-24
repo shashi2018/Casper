@@ -13,11 +13,11 @@ function backoffDelay(attempt: number): number {
   return Math.min(BACKOFF_BASE_MS * 2 ** attempt, BACKOFF_MAX_MS);
 }
 
-// TODO (task 6.2.4): Replace with real Firebase auth:
-//   import { getAuth } from 'firebase/auth';
-//   return getAuth().currentUser?.getIdToken() ?? null;
+import { getFirebaseAuth } from '@/lib/firebase';
+
 async function getIdToken(): Promise<string | null> {
-  return 'mock-firebase-id-token';
+  const user = getFirebaseAuth().currentUser;
+  return user ? user.getIdToken() : null;
 }
 
 type ServerMessage =

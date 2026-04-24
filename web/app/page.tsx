@@ -1,12 +1,15 @@
 'use client';
 
-import { useRef, useState, useCallback } from 'react';
+import { useRef, useState, useCallback, useEffect } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import { getFirebaseAuth } from '@/lib/firebase';
 import CasperOrb from '@/components/CasperOrb';
 import TranscriptDisplay from '@/components/TranscriptDisplay';
+import LoginScreen from '@/components/LoginScreen';
 import { useCasperSocket } from '@/hooks/useCasperSocket';
 import { useAudioPlayer } from '@/hooks/useAudioPlayer';
 
-export default function Home() {
+function VoiceInterface() {
   const { enqueue: enqueueAudio, cancel: cancelAudio } = useAudioPlayer();
   const { sendAudioChunk } = useCasperSocket(enqueueAudio);
 
@@ -14,9 +17,7 @@ export default function Home() {
   const [isRecording, setIsRecording] = useState(false);
 
   const startRecording = useCallback(async () => {
-    // Cancel any in-progress TTS playback when user starts speaking
     cancelAudio();
-
     const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     const recorder = new MediaRecorder(stream);
     mediaRecorderRef.current = recorder;
@@ -26,9 +27,8 @@ export default function Home() {
       e.data.arrayBuffer().then(sendAudioChunk);
     };
 
-    recorder.start(250); // emit chunks every 250ms
+    recorder.start(250);
     setIsRecording(true);
-    // Orb state is set by the server on first audio chunk received (via 'status: listening')
   }, [sendAudioChunk, cancelAudio]);
 
   const stopRecording = useCallback(() => {
@@ -38,7 +38,6 @@ export default function Home() {
     recorder.stream.getTracks().forEach((t) => t.stop());
     mediaRecorderRef.current = null;
     setIsRecording(false);
-    // Orb state transitions (thinking → speaking → idle) are server-driven
   }, []);
 
   return (
@@ -55,9 +54,7 @@ export default function Home() {
       }}
     >
       <CasperOrb />
-
       <TranscriptDisplay />
-
       <button
         onMouseDown={startRecording}
         onMouseUp={stopRecording}
@@ -79,4 +76,17 @@ export default function Home() {
       </button>
     </main>
   );
+}
+
+export default function Home() {
+  const [user, setUser] = useState<User | null | 'loading'>('loading');
+
+  useEffect(() => {
+    const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (u) => setUser(u));
+    return unsubscribe;
+  }, []);
+
+  if (user === 'loading') return null;
+  if (!user) return <LoginScreen />;
+  return <VoiceInterface />;
 }
