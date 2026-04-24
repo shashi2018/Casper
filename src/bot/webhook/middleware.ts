@@ -75,13 +75,14 @@ export function createWebhookMiddleware(
         return;
       }
 
-      // Process the update
-      await webhookHandler.processUpdate(req.body);
-
-      // Respond with 200 OK
+      // Acknowledge immediately — Telegram requires 200 within 5s.
+      // Processing runs in the background; errors are logged, not surfaced to Telegram.
       res.status(200).json({ ok: true });
+      webhookHandler.processUpdate(req.body).catch((error: Error) => {
+        logError('Webhook processing failed', error);
+      });
     } catch (error) {
-      logError('Webhook processing failed', error);
+      logError('Webhook middleware error', error);
       res.status(500).json({ error: 'Internal server error' });
     }
   };
