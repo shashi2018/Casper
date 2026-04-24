@@ -1,0 +1,78 @@
+/* ── Keyframes ────────────────────────────────────────────────────── */
+
+@keyframes breathe {
+  from { transform: scale(0.94); }
+  to   { transform: scale(1.06); }
+}
+
+@keyframes pulse {
+  from { box-shadow: 0 0 0  8px var(--orb-glow-a), 0 0 0 16px var(--orb-glow-b); }
+  to   { box-shadow: 0 0 0 20px var(--orb-glow-a), 0 0 0 40px var(--orb-glow-b); }
+}
+
+@keyframes spin-gradient {
+  from { transform: rotate(0deg); }
+  to   { transform: rotate(360deg); }
+}
+
+@keyframes modulate-glow {
+  from { box-shadow: 0 0 16px 4px var(--orb-glow-a); }
+  to   { box-shadow: 0 0 40px 16px var(--orb-glow-b); }
+}
+
+/* ── Base orb ─────────────────────────────────────────────────────── */
+
+.orb {
+  width: 200px;
+  height: 200px;
+  border-radius: 50%;
+  position: relative;
+  overflow: hidden;
+  transition: background-color 0.4s ease;
+}
+
+/* ── idle ─────────────────────────────────────────────────────────── */
+
+.idle {
+  --orb-color: #4f46e5;
+  background-color: var(--orb-color);
+  animation: breathe 3s ease-in-out infinite alternate;
+}
+
+/* ── listening ────────────────────────────────────────────────────── */
+
+.listening {
+  --orb-color: #2563eb;
+  --orb-glow-a: rgba(37, 99, 235, 0.5);
+  --orb-glow-b: rgba(37, 99, 235, 0.15);
+  background-color: var(--orb-color);
+  box-shadow: 0 0 0 8px var(--orb-glow-a), 0 0 0 16px var(--orb-glow-b);
+  animation: pulse 0.8s ease-in-out infinite alternate;
+}
+
+/* ── thinking ─────────────────────────────────────────────────────── */
+
+.thinking {
+  background: conic-gradient(#3b82f6, #8b5cf6, #06b6d4, #3b82f6);
+  animation: spin-gradient 2s linear infinite;
+}
+
+/* ── speaking ─────────────────────────────────────────────────────── */
+
+.speaking {
+  --orb-color: #059669;
+  --orb-glow-a: rgba(5, 150, 105, 0.6);
+  --orb-glow-b: rgba(16, 185, 129, 0.3);
+  background-color: var(--orb-color);
+  box-shadow: 0 0 16px 4px var(--orb-glow-a);
+  animation: modulate-glow 0.3s ease-in-out infinite alternate;
+}
+
+/* ── error / disconnected ─────────────────────────────────────────── */
+
+.error,
+.disconnected {
+  --orb-color: #7f1d1d;
+  background-color: var(--orb-color);
+  box-shadow: 0 0 12px 4px rgba(185, 28, 28, 0.4);
+}

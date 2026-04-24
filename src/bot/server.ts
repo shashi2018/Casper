@@ -481,7 +481,7 @@ export async function startServer(app: Express, config: BotConfig): Promise<void
         environment: config.environment,
         webhookPath: config.webhookPath
       });
-      attachVoiceWebSocket(server);
+      attachVoiceWebSocket(server, db);
       resolve();
     });
 

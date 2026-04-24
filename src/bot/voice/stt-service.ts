@@ -41,6 +41,7 @@ export class SttStream extends Transform {
         audioChannelCount: 1,
       },
       interimResults: true,
+      singleUtterance: true,
     });
 
     this.recognizeStream.on('data', (response) => {
