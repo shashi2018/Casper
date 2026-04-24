@@ -9,8 +9,10 @@
     "lint": "next lint"
   },
   "dependencies": {
+    "@next/eslint-plugin-next": "^16.2.4",
     "firebase": "^12.12.1",
-    "next": "14.2.35",
+    "glob": "^13.0.6",
+    "next": "^16.2.4",
     "react": "^18",
     "react-dom": "^18",
     "zustand": "^5.0.12"
@@ -20,7 +22,7 @@
     "@types/react": "^18",
     "@types/react-dom": "^18",
     "eslint": "^8",
-    "eslint-config-next": "14.2.35",
+    "eslint-config-next": "^16.2.4",
     "typescript": "^5"
   }
 }
