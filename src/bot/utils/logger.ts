@@ -37,12 +37,16 @@ interface LoggerConfig {
 /**
  * Default logger configuration
  */
+// Cloud Run always injects K_SERVICE; treat any Cloud Run container as prod-format.
+const isCloudRun = !!process.env.K_SERVICE;
+const isProd = process.env.NODE_ENV === 'production' || process.env.NODE_ENV === 'prod';
+
 const defaultConfig: LoggerConfig = {
   environment: process.env.NODE_ENV || 'development',
   debug: process.env.LOG_LEVEL === 'debug' || process.env.DEBUG_LOGGING === 'true' ||
-    (process.env.NODE_ENV !== 'production' && !process.env.LOG_LEVEL),
+    (!isProd && !isCloudRun && !process.env.LOG_LEVEL),
   serviceName: 'casper-bot',
-  jsonFormat: process.env.NODE_ENV === 'production'
+  jsonFormat: isProd || isCloudRun
 };
 
 // PII patterns to redact from log messages and metadata
@@ -122,8 +126,17 @@ export function createLogger(config: Partial<LoggerConfig> = {}): winston.Logger
     })()
   );
 
+  const severityMap: Record<string, string> = {
+    error: 'ERROR', warn: 'WARNING', info: 'INFO',
+    debug: 'DEBUG', verbose: 'DEBUG', silly: 'DEBUG'
+  };
+  const addSeverity = winston.format((info: winston.Logform.TransformableInfo) => {
+    (info as any).severity = severityMap[info.level] ?? 'DEFAULT';
+    return info;
+  });
+
   const format = finalConfig.jsonFormat
-    ? winston.format.combine(commonFormat, winston.format.json())
+    ? winston.format.combine(commonFormat, addSeverity(), winston.format.json())
     : winston.format.combine(
         commonFormat,
         winston.format.printf(({ timestamp, level: lvl, message, service, environment, ...meta }: winston.Logform.TransformableInfo) => {
