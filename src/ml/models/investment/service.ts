@@ -57,6 +57,8 @@ import {
 } from './strategy-generator';
 import { getLogger } from '../../../bot/utils/logger';
 
+const _logger = getLogger();
+
 /**
  * Logger interface
  */
