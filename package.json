@@ -17,6 +17,7 @@
     "@google-cloud/logging-winston": "^6.0.0",
     "@google-cloud/secret-manager": "^5.6.0",
     "@google-cloud/speech": "^7.3.0",
+    "@google-cloud/text-to-speech": "^6.4.0",
     "dotenv": "^17.4.1",
     "express": "^5.2.1",
     "express-rate-limit": "^7.1.5",

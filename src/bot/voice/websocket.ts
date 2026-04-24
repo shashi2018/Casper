@@ -5,6 +5,7 @@ import * as admin from 'firebase-admin';
 import { Firestore } from '@google-cloud/firestore';
 import { logInfo, logError } from '../utils/logger';
 import { createSttStream, SttStream, TranscriptEvent } from './stt-service';
+import { createTtsStream } from './tts-service';
 import { orchestrate } from '../../orchestrator/orchestrate';
 
 interface AuthenticatedSocket extends WebSocket {
@@ -56,6 +57,16 @@ function bindSttEvents(
       .then((response) => {
         send(socket, { type: 'response', text: response.text });
         send(socket, { type: 'status', status: 'speaking' });
+
+        const tts = createTtsStream(response.text);
+        tts.on('data', (chunk: { mimeType: string; data: Buffer }) => {
+          if (socket.readyState === WebSocket.OPEN) {
+            socket.send(chunk.data);
+          }
+        });
+        tts.on('error', (err: Error) => {
+          logError('TTS failed, sending text-only response', err);
+        });
       })
       .catch((err: Error) => {
         logError('Orchestrator failed during voice turn', err);
