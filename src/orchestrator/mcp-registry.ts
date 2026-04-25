@@ -27,7 +27,7 @@ export function getFinancialToolDefinitions(): McpToolDefinition[] {
   return [
     {
       name: 'getAccounts',
-      description: "Get the user's bank accounts and current balances from Plaid",
+      description: "Get the user's bank accounts from Plaid (type, subtype, last-4, institution; balances are encrypted and not returned by this tool)",
       input_schema: {
         type: 'object',
         properties: {

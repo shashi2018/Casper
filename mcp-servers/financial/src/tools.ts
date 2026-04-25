@@ -1,24 +1,27 @@
 import { Firestore } from '@google-cloud/firestore';
 import { AccountInfo, TransactionInfo, AnomalyInfo, CategoryResult } from './types';
 
-// Firestore collection layout (written by main service's Plaid webhook handler):
-//   users/{userId}/plaid_accounts/{accountId}  — account snapshot
-//   users/{userId}/transactions/{txId}          — transaction record
-//   users/{userId}/anomalies/{anomalyId}        — anomaly record (written by anomaly-detection job)
+// Firestore collection layout:
+//   plaid_accounts      — flat, doc ID = accountId, has userId + isActive fields
+//   plaid_transactions  — flat, doc ID = transactionId, has userId + date fields
+//   action_log          — flat, anomalies logged by executeIfAllowed as domain='financial' action_type='flag_anomaly'
 
 export async function getAccounts(userId: string, db: Firestore): Promise<AccountInfo[]> {
-  const snap = await db.collection(`users/${userId}/plaid_accounts`).get();
+  const snap = await db
+    .collection('plaid_accounts')
+    .where('userId', '==', userId)
+    .where('isActive', '==', true)
+    .get();
   if (snap.empty) return [];
 
   return snap.docs.map(doc => {
     const d = doc.data();
     return {
-      accountId: doc.id,
-      name: String(d['name'] ?? ''),
-      type: String(d['type'] ?? ''),
-      balanceCurrent: d['balanceCurrent'] != null ? Number(d['balanceCurrent']) : null,
-      balanceAvailable: d['balanceAvailable'] != null ? Number(d['balanceAvailable']) : null,
-      currency: String(d['currency'] ?? 'USD'),
+      accountId: String(d['accountId'] ?? doc.id),
+      accountType: String(d['accountType'] ?? ''),
+      accountSubtype: String(d['accountSubtype'] ?? ''),
+      mask: String(d['mask'] ?? ''),
+      institutionName: String(d['institutionName'] ?? ''),
     };
   });
 }
@@ -30,10 +33,12 @@ export async function getTransactions(
 ): Promise<TransactionInfo[]> {
   const since = new Date();
   since.setDate(since.getDate() - days);
+  const sinceStr = since.toISOString().slice(0, 10);
 
   const snap = await db
-    .collection(`users/${userId}/transactions`)
-    .where('date', '>=', since.toISOString().slice(0, 10))
+    .collection('plaid_transactions')
+    .where('userId', '==', userId)
+    .where('date', '>=', sinceStr)
     .orderBy('date', 'desc')
     .get();
 
@@ -41,13 +46,16 @@ export async function getTransactions(
 
   return snap.docs.map(doc => {
     const d = doc.data();
+    const cats: unknown = d['category'];
+    const category = Array.isArray(cats) && cats.length > 0 ? String(cats[0]) : null;
     return {
-      id: doc.id,
+      id: String(d['transactionId'] ?? doc.id),
       date: String(d['date'] ?? ''),
       amount: Number(d['amount'] ?? 0),
-      description: String(d['description'] ?? d['name'] ?? ''),
-      category: d['category'] != null ? String(d['category']) : null,
+      currency: String(d['isoCurrencyCode'] ?? 'USD'),
+      category,
       accountId: String(d['accountId'] ?? ''),
+      pending: Boolean(d['pending'] ?? false),
     };
   });
 }
@@ -55,12 +63,16 @@ export async function getTransactions(
 export async function getAnomalies(
   userId: string,
   db: Firestore,
-  // days param reserved for future filtering; current impl returns latest 20
   _days = 30
 ): Promise<AnomalyInfo[]> {
+  // Anomalies are not persisted to their own collection; they are logged to
+  // action_log by executeIfAllowed when runAnomalyScan() fires surfaceAnomaly().
   const snap = await db
-    .collection(`users/${userId}/anomalies`)
-    .orderBy('ts', 'desc')
+    .collection('action_log')
+    .where('user_id', '==', userId)
+    .where('domain', '==', 'financial')
+    .where('action_type', '==', 'flag_anomaly')
+    .orderBy('ts_created', 'desc')
     .limit(20)
     .get();
 
@@ -68,12 +80,13 @@ export async function getAnomalies(
 
   return snap.docs.map(doc => {
     const d = doc.data();
+    const payload = (d['payload'] as Record<string, unknown>) ?? {};
     return {
-      id: doc.id,
-      transactionId: String(d['transactionId'] ?? ''),
+      id: String(d['action_id'] ?? doc.id),
+      transactionId: String(payload['transaction_id'] ?? ''),
       description: String(d['description'] ?? ''),
-      score: Number(d['score'] ?? 0),
-      deviation: Number(d['deviation'] ?? 0),
+      score: 0,
+      deviation: 0,
     };
   });
 }
@@ -100,7 +113,6 @@ export async function categorizeTransaction(
   for (const rule of CATEGORY_RULES) {
     for (const kw of rule.keywords) {
       if (lower.includes(kw)) {
-        // Confidence: 1.0 for exact match, 0.8 for partial word match
         const confidence = lower === kw || lower.startsWith(kw) ? 1.0 : 0.8;
         return { category: rule.category, confidence };
       }

@@ -10,7 +10,7 @@ const db = new Firestore({ projectId: PROJECT_ID || undefined });
 const TOOL_DEFINITIONS = [
   {
     name: 'getAccounts',
-    description: "Get the user's bank accounts and current balances from Plaid",
+    description: "Get the user's bank accounts from Plaid (type, subtype, last-4, institution; balances are encrypted and not returned by this tool)",
     input_schema: {
       type: 'object' as const,
       properties: {
@@ -70,10 +70,15 @@ app.get('/tools', (_req: Request, res: Response) => {
 
 app.post('/tools/call', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { name, arguments: args } = req.body as { name: string; arguments: Record<string, unknown> };
+    const { name, arguments: args } = req.body as { name: string; arguments?: Record<string, unknown> };
 
     if (!name || typeof name !== 'string') {
       res.status(400).json({ ok: false, error: 'missing tool name' });
+      return;
+    }
+
+    if (!args || typeof args !== 'object') {
+      res.status(400).json({ ok: false, error: 'arguments required' });
       return;
     }
 

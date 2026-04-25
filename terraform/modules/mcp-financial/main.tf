@@ -33,11 +33,11 @@ resource "google_service_account" "mcp_financial" {
   description  = "Service account for the financial MCP server — Firestore read only"
 }
 
-# Firestore read access (datastore.user covers Firestore in Datastore mode;
-# for native Firestore the closest predefined role is roles/datastore.user)
+# Read-only Firestore access. datastore.viewer grants get/list on all collections
+# without write permissions; appropriate for this read-only MCP server.
 resource "google_project_iam_member" "mcp_financial_firestore" {
   project = var.project_id
-  role    = "roles/datastore.user"
+  role    = "roles/datastore.viewer"
   member  = "serviceAccount:${google_service_account.mcp_financial.email}"
 }
 

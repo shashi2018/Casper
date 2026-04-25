@@ -6,20 +6,22 @@ export interface ToolResult<T = unknown> {
 
 export interface AccountInfo {
   accountId: string;
-  name: string;
-  type: string;
-  balanceCurrent: number | null;
-  balanceAvailable: number | null;
-  currency: string;
+  accountType: string;
+  accountSubtype: string;
+  mask: string;
+  institutionName: string;
+  // name and balance are KMS-encrypted in Firestore; omitted from this read-only server
 }
 
 export interface TransactionInfo {
   id: string;
   date: string;
   amount: number;
-  description: string;
+  currency: string;
   category: string | null;
   accountId: string;
+  pending: boolean;
+  // merchant name is KMS-encrypted; omitted from this read-only server
 }
 
 export interface AnomalyInfo {
