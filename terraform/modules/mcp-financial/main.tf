@@ -30,7 +30,7 @@ resource "google_service_account" "mcp_financial" {
   project      = var.project_id
   account_id   = "mcp-financial"
   display_name = "Casper MCP Financial Server"
-  description  = "Service account for the financial MCP server — Firestore read + Secret Manager accessor"
+  description  = "Service account for the financial MCP server — Firestore read only"
 }
 
 # Firestore read access (datastore.user covers Firestore in Datastore mode;
@@ -38,12 +38,6 @@ resource "google_service_account" "mcp_financial" {
 resource "google_project_iam_member" "mcp_financial_firestore" {
   project = var.project_id
   role    = "roles/datastore.user"
-  member  = "serviceAccount:${google_service_account.mcp_financial.email}"
-}
-
-resource "google_project_iam_member" "mcp_financial_secret_accessor" {
-  project = var.project_id
-  role    = "roles/secretmanager.secretAccessor"
   member  = "serviceAccount:${google_service_account.mcp_financial.email}"
 }
 
