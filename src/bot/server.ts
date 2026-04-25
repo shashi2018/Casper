@@ -16,6 +16,7 @@ import type { Express, Request, Response, NextFunction } from 'express';
 import { attachVoiceWebSocket } from './voice/websocket';
 import { createOrchestratorRouter } from '../orchestrator/route';
 import { createJobsRouter } from '../jobs/router';
+import { createShortcutRouter } from '../api/routes/shortcut';
 import helmet from 'helmet';
 import { Firestore } from '@google-cloud/firestore';
 import { WebhookHandler } from './webhook/handler';
@@ -455,6 +456,9 @@ export async function createServer(
 
   // Scheduled job endpoints — Cloud Scheduler auth
   if (db) app.use('/jobs', createJobsRouter(db));
+
+  // iOS Shortcut endpoint — shared-secret auth, no JWT required
+  app.use('/shortcut', createShortcutRouter(db));
 
   // 404 handler
   app.use((req: Request, res: Response) => {
