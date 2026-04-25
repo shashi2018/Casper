@@ -29,7 +29,7 @@ declare const Buffer: {
  * Envelope encryption header constants
  */
 const HEADER_VERSION = 0x01;
-const HEADER_SIZE = 17; // version(1) + dek_length(2) + iv_length(1) + iv(12) + auth_tag_length(1)
+const HEADER_SIZE = 33; // version(1) + dek_length(2) + iv_length(1) + iv(12) + auth_tag_length(1) + auth_tag(16)
 
 /**
  * Envelope encryption implementation
@@ -124,7 +124,7 @@ export class EnvelopeEncryption {
       const result: EnvelopeEncryptionResult = {
         encryptedData: ciphertext.toString('base64'),
         encryptedDek: encryptedDek.toString('base64'),
-        dekIdentifier: `dek-${Date.now()}`,
+        dekIdentifier: `dek-${Date.now()}-${Math.random().toString(36).slice(2)}`,
         kekResourceId,
         iv: iv.toString('base64'),
         authTag: authTag.toString('base64'),

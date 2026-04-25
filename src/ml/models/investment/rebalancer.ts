@@ -111,7 +111,7 @@ export class RebalancerService {
     if (totalValue === 0) return null;
 
     // Calculate current allocation
-    const currentAllocation = this.calculateCurrentAllocation(holdings, totalValue);
+    const currentAllocation = this.calculateCurrentAllocation(holdings, totalValue, cashBalance);
     
     // Calculate drift from targets
     const drifts = this.calculateDrifts(currentAllocation, targetAllocations);
@@ -156,12 +156,17 @@ export class RebalancerService {
    */
   private calculateCurrentAllocation(
     holdings: PortfolioHolding[],
-    totalValue: number
+    totalValue: number,
+    cashBalance: number = 0
   ): Map<AssetClass, number> {
     const allocation = new Map<AssetClass, number>();
     for (const holding of holdings) {
       const current = allocation.get(holding.assetClass) || 0;
       allocation.set(holding.assetClass, current + holding.marketValue);
+    }
+    if (cashBalance > 0) {
+      const existingCash = allocation.get(AssetClass.CASH) || 0;
+      allocation.set(AssetClass.CASH, existingCash + cashBalance);
     }
     // Convert to percentages
     for (const [key, value] of allocation.entries()) {

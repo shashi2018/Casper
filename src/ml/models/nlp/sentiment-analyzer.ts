@@ -267,7 +267,7 @@ export class SentimentAnalysisService {
       return 0;
     }
 
-    return Math.max(-1, Math.min(1, negatedScore / Math.sqrt(wordCount)));
+    return Math.max(-1, Math.min(1, negatedScore / wordCount));
   }
 
   /**

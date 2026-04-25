@@ -571,7 +571,7 @@ export const DEFAULT_NLP_CONFIG: NLPModelConfig = {
   sentimentAnalysis: {
     enabled: true,
     thresholds: {
-      veryNegative: -0.8,
+      veryNegative: -0.95,
       negative: -0.3,
       positive: 0.3,
       veryPositive: 0.8
@@ -605,7 +605,7 @@ export const DEFAULT_NLP_CONFIG: NLPModelConfig = {
     fallbackResponse: "I'm not sure I understand. Could you please rephrase that?"
   },
   vertexAI: {
-    enabled: true,
+    enabled: false,
     projectId: '',
     region: 'us-central1',
     endpoints: {},

@@ -54,8 +54,6 @@ export class RecommendationEngine {
       const qol = qualityOfLifeMetrics.find(m => m.countryCode === countryCode);
       const col = costOfLivingData.find(d => d.countryCode === countryCode);
 
-      if (!qol) continue;
-
       const recommendation = this.createRecommendation(
         countryCode,
         qol,
@@ -80,12 +78,13 @@ export class RecommendationEngine {
    */
   private createRecommendation(
     countryCode: string,
-    qol: QualityOfLifeMetrics,
+    qol: QualityOfLifeMetrics | undefined,
     visaReq: VisaRequirement | undefined,
     col: CostOfLivingData | undefined,
     preferences: UserCountryPreferences
   ): CountryRecommendation {
-    const categoryScores = this.calculateCategoryScores(countryCode, qol, visaReq, col, preferences);
+    const resolvedQol = qol ?? this.defaultQoL(countryCode);
+    const categoryScores = this.calculateCategoryScores(countryCode, resolvedQol, visaReq, col, preferences);
     const matchScore = this.calculateMatchScore(categoryScores, preferences);
 
     return {
@@ -95,13 +94,13 @@ export class RecommendationEngine {
       countryName: this.getCountryName(countryCode),
       matchScore: Math.round(matchScore * 100) / 100,
       categoryScores,
-      pros: this.generatePros(countryCode, qol, visaReq, col, preferences),
-      cons: this.generateCons(countryCode, qol, visaReq, col, preferences),
-      considerations: this.generateConsiderations(countryCode, qol, visaReq, preferences),
+      pros: this.generatePros(countryCode, resolvedQol, visaReq, col, preferences),
+      cons: this.generateCons(countryCode, resolvedQol, visaReq, col, preferences),
+      considerations: this.generateConsiderations(countryCode, resolvedQol, visaReq, preferences),
       visaSummary: this.createVisaSummary(visaReq),
       costSummary: this.createCostSummary(col),
-      qolSummary: this.createQoLSummary(qol),
-      recommendedCities: this.getRecommendedCities(countryCode, qol),
+      qolSummary: this.createQoLSummary(resolvedQol),
+      recommendedCities: this.getRecommendedCities(countryCode, resolvedQol),
       generatedAt: new Date()
     };
   }
@@ -423,6 +422,32 @@ export class RecommendationEngine {
    */
   private getAllCountries(metrics: QualityOfLifeMetrics[]): string[] {
     return [...new Set(metrics.map(m => m.countryCode))];
+  }
+
+  private defaultQoL(countryCode: string): QualityOfLifeMetrics {
+    const base = 50;
+    return {
+      locationId: countryCode.toLowerCase(),
+      locationName: countryCode,
+      countryCode,
+      overallIndex: base,
+      healthcareIndex: base,
+      safetyIndex: base,
+      pollutionIndex: base,
+      climateIndex: base,
+      trafficIndex: base,
+      propertyPriceToIncomeRatio: 10,
+      healthCareIndex: base,
+      educationIndex: base,
+      environmentIndex: base,
+      economyIndex: base,
+      freedomIndex: base,
+      happinessIndex: base,
+      workLifeBalanceIndex: base,
+      internetQualityIndex: base,
+      englishProficiencyIndex: base,
+      details: {} as any
+    };
   }
 }
 

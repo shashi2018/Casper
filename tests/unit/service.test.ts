@@ -25,15 +25,21 @@ import {
 import { MockKmsClient, MockSecretManagerClient, MockLogger, TestDataGenerator } from '../mocks';
 
 // Mock the modules
-jest.mock('../../src/utils/encryption/kms-client', () => ({
-  KmsClient: jest.requireActual('../mocks').MockKmsClient,
-  createKmsClient: jest.fn()
-}));
+jest.mock('../../src/utils/encryption/kms-client', () => {
+  const { MockKmsClient } = jest.requireActual('../mocks');
+  return {
+    KmsClient: MockKmsClient,
+    createKmsClient: jest.fn().mockImplementation(() => new MockKmsClient())
+  };
+});
 
-jest.mock('../../src/utils/secrets/secret-manager', () => ({
-  SecretManagerClient: jest.requireActual('../mocks').MockSecretManagerClient,
-  createSecretManagerClient: jest.fn()
-}));
+jest.mock('../../src/utils/secrets/secret-manager', () => {
+  const { MockSecretManagerClient } = jest.requireActual('../mocks');
+  return {
+    SecretManagerClient: MockSecretManagerClient,
+    createSecretManagerClient: jest.fn().mockImplementation(() => new MockSecretManagerClient())
+  };
+});
 
 describe('EncryptionService', () => {
   let encryptionService: EncryptionService;
@@ -53,7 +59,9 @@ describe('EncryptionService', () => {
   });
 
   afterEach(async () => {
-    await encryptionService.close();
+    if (encryptionService) {
+      await encryptionService.close();
+    }
     mockLogger.reset();
   });
 

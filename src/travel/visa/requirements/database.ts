@@ -219,9 +219,10 @@ export class VisaRequirementsDatabase {
    * Add or update a visa requirement
    */
   async upsertRequirement(requirement: VisaRequirement): Promise<void> {
+    const id = this.buildId(requirement.sourceCountry, requirement.destinationCountry);
     requirement.lastUpdated = new Date();
-    this.requirements.set(requirement.id, requirement);
-    this.logger.info(`Upserted visa requirement: ${requirement.id}`);
+    this.requirements.set(id, { ...requirement, id });
+    this.logger.info(`Upserted visa requirement: ${id}`);
   }
 
   /**

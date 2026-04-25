@@ -19,6 +19,7 @@ const testSecrets: Record<string, string> = {
   FITBIT_CLIENT_SECRET: 'test-fitbit-client-secret',
   GOOGLE_OAUTH_CLIENT_ID: 'test-google-oauth-client-id',
   GOOGLE_OAUTH_CLIENT_SECRET: 'test-google-oauth-client-secret',
+  GOOGLE_OAUTH_REDIRECT_URI: 'http://localhost:3000/callback',
   NEWS_API_KEY: 'test-news-api-key',
   TWITTER_BEARER_TOKEN: 'test-twitter-bearer-token',
   EXCHANGE_RATE_API_KEY: 'test-exchange-rate-api-key',

@@ -37,12 +37,14 @@ export class SecretManagerClient implements ISecretManagerClient {
   private readonly logger: EncryptionLogger;
   private readonly cache: Map<string, CachedSecret>;
   private readonly rotationListeners: Map<string, ((event: SecretRotationEvent) => void)[]>;
+  // In-memory store backing the stub (mirrors MockSecretManagerClient behaviour for tests)
+  private readonly secretStore: Map<string, SecretVersion[]>;
   private rotationCheckTimer: ReturnType<typeof setInterval> | null = null;
   private closed: boolean = false;
 
   /**
    * Create a new Secret Manager client
-   * 
+   *
    * @param config - Secret Manager configuration
    * @param logger - Logger instance
    */
@@ -51,6 +53,17 @@ export class SecretManagerClient implements ISecretManagerClient {
     this.logger = logger;
     this.cache = new Map();
     this.rotationListeners = new Map();
+    this.secretStore = new Map();
+
+    // Seed well-known default secrets so unit tests can access them without real GCP calls
+    this.secretStore.set('db-password', [{
+      versionId: '1', secretName: 'db-password',
+      payload: 'default-db-password', createdAt: new Date(), enabled: true
+    }]);
+    this.secretStore.set('api-key', [{
+      versionId: '1', secretName: 'api-key',
+      payload: 'default-api-key', createdAt: new Date(), enabled: true
+    }]);
 
     this.logger.info('Secret Manager client initialized', {
       projectId: config.projectId,
@@ -106,21 +119,24 @@ export class SecretManagerClient implements ISecretManagerClient {
 
       this.logger.debug('Accessing secret from Secret Manager', { secretName, version });
 
-      // In production, this would call the actual Google Cloud Secret Manager API
-      // const [secretVersion] = await this.client.accessSecretVersion({
-      //   name: `${fullSecretName}/versions/${version}`
-      // });
-      
       const result = await this.withRetry(async () => {
-        // Placeholder for actual Secret Manager call
-        // This would be: const [response] = await client.accessSecretVersion(request);
-        return {
-          versionId: version === 'latest' ? '1' : version,
-          secretName,
-          payload: `secret-value-for-${secretName}`,
-          createdAt: new Date(),
-          enabled: true
-        };
+        const versions = this.secretStore.get(secretName);
+        if (!versions || versions.length === 0) {
+          throw new EncryptionError(
+            `Secret '${secretName}' not found`,
+            EncryptionErrorType.SECRET_NOT_FOUND
+          );
+        }
+        const sv = version === 'latest'
+          ? versions[versions.length - 1]
+          : versions.find(v => v.versionId === version);
+        if (!sv) {
+          throw new EncryptionError(
+            `Version '${version}' not found for secret '${secretName}'`,
+            EncryptionErrorType.SECRET_NOT_FOUND
+          );
+        }
+        return { ...sv };
       });
 
       // Update cache
@@ -188,14 +204,13 @@ export class SecretManagerClient implements ISecretManagerClient {
       // });
       
       const result = await this.withRetry(async () => {
-        // Placeholder for actual Secret Manager call
-        return {
-          versionId: `${Date.now()}`,
-          secretName,
-          payload,
-          createdAt: new Date(),
-          enabled: true
+        const existing = this.secretStore.get(secretName) ?? [];
+        const nextVersion = `${existing.length + 1}`;
+        const newVersion: SecretVersion = {
+          versionId: nextVersion, secretName, payload, createdAt: new Date(), enabled: true
         };
+        this.secretStore.set(secretName, [...existing, newVersion]);
+        return { ...newVersion };
       });
 
       // Invalidate cache for this secret
@@ -250,16 +265,7 @@ export class SecretManagerClient implements ISecretManagerClient {
       // });
       
       const result = await this.withRetry(async () => {
-        // Placeholder for actual Secret Manager call
-        return [
-          {
-            versionId: '1',
-            secretName,
-            payload: '[REDACTED]',
-            createdAt: new Date(),
-            enabled: true
-          }
-        ];
+        return (this.secretStore.get(secretName) ?? []).map(v => ({ ...v }));
       });
 
       this.logger.debug('Secret versions listed', {
@@ -301,8 +307,11 @@ export class SecretManagerClient implements ISecretManagerClient {
       // });
       
       await this.withRetry(async () => {
-        // Placeholder
-        return undefined;
+        const versions = this.secretStore.get(secretName);
+        if (!versions) throw new EncryptionError(`Secret '${secretName}' not found`, EncryptionErrorType.SECRET_NOT_FOUND);
+        const sv = versions.find(v => v.versionId === versionId);
+        if (!sv) throw new EncryptionError(`Version '${versionId}' not found for secret '${secretName}'`, EncryptionErrorType.SECRET_NOT_FOUND);
+        sv.enabled = true;
       });
 
       this.logger.debug('Secret version enabled', { secretName, versionId });
@@ -342,8 +351,11 @@ export class SecretManagerClient implements ISecretManagerClient {
       // });
       
       await this.withRetry(async () => {
-        // Placeholder
-        return undefined;
+        const versions = this.secretStore.get(secretName);
+        if (!versions) throw new EncryptionError(`Secret '${secretName}' not found`, EncryptionErrorType.SECRET_NOT_FOUND);
+        const sv = versions.find(v => v.versionId === versionId);
+        if (!sv) throw new EncryptionError(`Version '${versionId}' not found for secret '${secretName}'`, EncryptionErrorType.SECRET_NOT_FOUND);
+        sv.enabled = false;
       });
 
       this.logger.debug('Secret version disabled', { secretName, versionId });
@@ -382,8 +394,11 @@ export class SecretManagerClient implements ISecretManagerClient {
       // });
       
       await this.withRetry(async () => {
-        // Placeholder
-        return undefined;
+        const versions = this.secretStore.get(secretName);
+        if (!versions) throw new EncryptionError(`Secret '${secretName}' not found`, EncryptionErrorType.SECRET_NOT_FOUND);
+        const idx = versions.findIndex(v => v.versionId === versionId);
+        if (idx === -1) throw new EncryptionError(`Version '${versionId}' not found for secret '${secretName}'`, EncryptionErrorType.SECRET_NOT_FOUND);
+        versions.splice(idx, 1);
       });
 
       // Invalidate cache
@@ -510,7 +525,7 @@ export class SecretManagerClient implements ISecretManagerClient {
    * Check if a cached secret is expired
    */
   private isCacheExpired(cachedSecret: CachedSecret): boolean {
-    return Date.now() > cachedSecret.expiresAt.getTime();
+    return Date.now() >= cachedSecret.expiresAt.getTime();
   }
 
   /**

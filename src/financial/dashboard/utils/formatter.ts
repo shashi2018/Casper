@@ -47,7 +47,8 @@ export function formatDate(date: Date, locale: string = 'en-US'): string {
     return date.toLocaleDateString(locale, {
       month: 'short',
       day: 'numeric',
-      year: 'numeric'
+      year: 'numeric',
+      timeZone: 'UTC'
     });
   } catch {
     return date.toISOString().split('T')[0];

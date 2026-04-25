@@ -122,11 +122,9 @@ describe('EnvelopeEncryption', () => {
     });
 
     it('should throw EncryptionError on failure', async () => {
-      kmsClient.shouldFail = true;
-      
       const encrypted = await envelopeEncryption.encrypt(kekResourceId, plaintext, DataClassification.USER_DATA);
       kmsClient.shouldFail = true; // Fail during unwrap
-      
+
       await expect(envelopeEncryption.decrypt(kekResourceId, encrypted))
         .rejects.toThrow(EncryptionError);
     });

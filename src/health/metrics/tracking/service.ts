@@ -197,9 +197,13 @@ export class MetricsTrackingService {
     const points = this.dataPoints.get(userId) || [];
     const metricPoints = points
       .filter(p => p.metricType === metricType)
-      .sort((a, b) => b.timestamp.getTime() - a.timestamp.getTime());
-    
-    return metricPoints[0] || null;
+      .map((p, _i, arr) => ({ p, idx: points.indexOf(p) }))
+      .sort((a, b) => {
+        const timeDiff = b.p.timestamp.getTime() - a.p.timestamp.getTime();
+        return timeDiff !== 0 ? timeDiff : b.idx - a.idx;
+      });
+
+    return metricPoints[0]?.p || null;
   }
   
   /**

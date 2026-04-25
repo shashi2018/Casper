@@ -166,8 +166,14 @@ export class KmsClient implements IKmsClient {
       const result = await this.withRetry(async () => {
         // Placeholder for actual KMS decrypt call
         // This would be: const [response] = await kmsClient.decrypt(request);
-        const base64Data = ciphertext.toString().replace('encrypted:', '');
-        return Buffer.from(base64Data, 'base64');
+        const base64Data = ciphertext.toString();
+        if (!base64Data.startsWith('encrypted:')) {
+          throw new EncryptionError(
+            'Invalid ciphertext: missing encrypted: prefix',
+            EncryptionErrorType.DECRYPTION_FAILED
+          );
+        }
+        return Buffer.from(base64Data.slice('encrypted:'.length), 'base64');
       });
 
       auditEntry.success = true;

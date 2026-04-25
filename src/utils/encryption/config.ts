@@ -139,7 +139,8 @@ const ENVIRONMENT_CONFIGS: Record<string, Partial<EncryptionServiceConfig>> = {
       ...DEFAULT_KMS_CONFIG,
       keyRings: DEFAULT_KEY_RINGS,
       maxRetries: 0,
-      requestTimeout: 5000
+      requestTimeout: 5000,
+      envelopeEncryptionEnabled: false
     },
     secrets: {
       ...DEFAULT_SECRET_MANAGER_CONFIG,
@@ -198,9 +199,8 @@ export function buildConfig(
       projectId,
       secretPrefix
     },
-    debugLogging: envConfig.debugLogging ?? false,
-    auditLogging: envConfig.auditLogging ?? true,
-    ...overrides
+    debugLogging: overrides?.debugLogging ?? envConfig.debugLogging ?? false,
+    auditLogging: overrides?.auditLogging ?? envConfig.auditLogging ?? true,
   };
   
   return config;

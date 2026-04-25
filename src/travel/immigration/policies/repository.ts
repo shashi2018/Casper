@@ -64,7 +64,7 @@ export class PolicyRepository {
       policy.updatedAt = new Date();
     }
 
-    this.policies.set(policy.id, policy);
+    this.policies.set(policy.id, { ...policy });
     this.logger.info(`Policy saved: ${policy.id}`, { 
       countryCode: policy.countryCode, 
       version: policy.version 

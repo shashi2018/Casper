@@ -447,12 +447,13 @@ export class FinancialAuditLogger {
    * @returns True if chain integrity is valid
    */
   verifyChainIntegrity(logs: FinancialAuditLogEntry[]): boolean {
-    for (let i = 1; i < logs.length; i++) {
-      if (logs[i].previousHash !== logs[i - 1].hash) {
+    const sorted = [...logs].sort((a, b) => new Date(a.timestamp).getTime() - new Date(b.timestamp).getTime());
+    for (let i = 1; i < sorted.length; i++) {
+      if (sorted[i].previousHash !== sorted[i - 1].hash) {
         this.logger.error('Audit log chain integrity check failed', {
           index: i,
-          expected: logs[i - 1].hash,
-          actual: logs[i].previousHash
+          expected: sorted[i - 1].hash,
+          actual: sorted[i].previousHash
         });
         return false;
       }
@@ -491,6 +492,7 @@ export class FinancialAuditLogger {
     const currentHash = cryptoModule.createHash('sha256').update(content).digest('hex');
     const chainHash = cryptoModule.createHash('sha256').update(`${this.previousHash}:${currentHash}`).digest('hex');
 
+    const prevHash = this.previousHash;
     this.previousHash = chainHash;
 
     return {
@@ -503,7 +505,7 @@ export class FinancialAuditLogger {
       success: params.success,
       durationMs: 0,
       hash: chainHash,
-      previousHash: this.previousHash,
+      previousHash: prevHash,
       operationContext: params.context,
       sourceIp: params.sourceIp,
       userAgent: params.userAgent,

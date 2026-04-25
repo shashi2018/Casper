@@ -257,10 +257,11 @@ export class ActivityDataNormalizer {
         lightSleepSeconds: Math.max(0, session.lightSleepSeconds),
         deepSleepSeconds: Math.max(0, session.deepSleepSeconds),
         remSleepSeconds: Math.max(0, session.remSleepSeconds),
-        // Recalculate efficiency
-        efficiency: totalDuration > 0 
-          ? Math.round((session.totalSleepSeconds / totalDuration) * 10000) / 100 
-          : 0
+        efficiency: session.efficiency != null
+          ? session.efficiency
+          : totalDuration > 0
+            ? Math.round((session.totalSleepSeconds / totalDuration) * 10000) / 100
+            : 0
       };
     });
     

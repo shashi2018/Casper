@@ -193,7 +193,7 @@ describe('PolicyRepository', () => {
 
   test('should save and retrieve changes', async () => {
     const policy = createTestPolicy('changes-1', 'Test');
-    await repository.savePolicy(policy);
+    // Do not pre-save: detectChanges should detect this as a new policy
     const result = await repository.detectChanges([policy]);
     await repository.saveChanges(result.changes);
 

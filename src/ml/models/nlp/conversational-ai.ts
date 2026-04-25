@@ -334,7 +334,7 @@ export class ConversationalAIService {
   isContextExpired(context: ConversationContext): boolean {
     const now = new Date();
     const ttlMs = this.config.contextTtlSeconds * 1000;
-    return (now.getTime() - context.lastUpdated.getTime()) > ttlMs;
+    return (now.getTime() - context.lastUpdated.getTime()) >= ttlMs;
   }
 
   /**

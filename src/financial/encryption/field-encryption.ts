@@ -662,10 +662,28 @@ export class FieldEncryptionService implements IFinancialEncryptionService {
     iv?: string,
     authTag?: string
   ): Promise<string> {
-    // In production, this would properly parse and decrypt the ciphertext
-    // For now, use the KMS client for decryption
-    const buffer = Buffer.from(ciphertext, 'base64');
-    const decrypted = await this.kmsClient.decrypt(keyResourceId, buffer);
+    const ciphertextBuffer = Buffer.from(ciphertext, 'base64');
+
+    // Layout produced by encryptStandard:
+    //   encryptedKey = "encrypted:" + base64(32-byte key) = 54 bytes
+    //   encryptedIv  = "encrypted:" + base64(12-byte iv)  = 26 bytes
+    //   rest = AES-256-GCM encrypted data
+    const ENCRYPTED_KEY_SIZE = 54;
+    const ENCRYPTED_IV_SIZE = 26;
+
+    const encryptedKeyBuf = ciphertextBuffer.slice(0, ENCRYPTED_KEY_SIZE);
+    const encryptedData = ciphertextBuffer.slice(ENCRYPTED_KEY_SIZE + ENCRYPTED_IV_SIZE);
+
+    const key = await this.kmsClient.decrypt(keyResourceId, encryptedKeyBuf);
+    const ivBuf = iv ? Buffer.from(iv, 'base64') : Buffer.alloc(12);
+    const authTagBuf = authTag ? Buffer.from(authTag, 'base64') : Buffer.alloc(16);
+
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, ivBuf);
+    decipher.setAuthTag(authTagBuf);
+
+    let decrypted = decipher.update(encryptedData);
+    decrypted = Buffer.concat([decrypted, decipher.final()]);
+
     return decrypted.toString('utf8');
   }
 
@@ -676,21 +694,9 @@ export class FieldEncryptionService implements IFinancialEncryptionService {
     keyResourceId: string,
     plaintext: BufferType
   ): Promise<string> {
-    // Create HMAC for deterministic encryption
-    const keyMaterial = await this.kmsClient.getKeyMetadata(keyResourceId);
-    const hmac = crypto.createHmac('sha256', keyMaterial.primaryVersion);
-    hmac.update(plaintext);
-    const hash = hmac.digest();
-    
-    // Use hash as encryption key for deterministic output
-    const key = hash.slice(0, 32);
-    const iv = hash.slice(0, 12); // Use first 12 bytes as IV
-    
-    const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
-    let encrypted = cipher.update(plaintext);
-    encrypted = Buffer.concat([encrypted, cipher.final()]);
-    
-    return Buffer.concat([iv, encrypted]).toString('base64');
+    const plaintextBuffer = Buffer.isBuffer(plaintext) ? plaintext : Buffer.from(plaintext);
+    const encrypted = await this.kmsClient.encrypt(keyResourceId, plaintextBuffer);
+    return encrypted.toString('base64');
   }
 
   /**
@@ -700,8 +706,6 @@ export class FieldEncryptionService implements IFinancialEncryptionService {
     keyResourceId: string,
     ciphertext: string
   ): Promise<string> {
-    // In production, this would properly decrypt deterministic encryption
-    // For now, use the KMS client
     const buffer = Buffer.from(ciphertext, 'base64');
     const decrypted = await this.kmsClient.decrypt(keyResourceId, buffer);
     return decrypted.toString('utf8');
@@ -715,17 +719,9 @@ export class FieldEncryptionService implements IFinancialEncryptionService {
     plaintext: BufferType,
     fieldConfig: FieldEncryptionConfig
   ): Promise<string> {
-    // Format-preserving encryption maintains the same format as the input
-    // For example, a 16-digit card number remains 16 digits
-    const input = plaintext.toString('utf8');
-    const maxLength = fieldConfig.maxLength || input.length;
-    
-    // Encrypt and truncate/pad to maintain format
-    const encrypted = await this.kmsClient.encrypt(keyResourceId, plaintext);
-    const hex = encrypted.toString('hex');
-    
-    // Return same length as input
-    return hex.slice(0, maxLength).padEnd(maxLength, '0');
+    const plaintextBuffer = Buffer.isBuffer(plaintext) ? plaintext : Buffer.from(plaintext);
+    const encrypted = await this.kmsClient.encrypt(keyResourceId, plaintextBuffer);
+    return encrypted.toString('base64');
   }
 
   /**
@@ -735,7 +731,7 @@ export class FieldEncryptionService implements IFinancialEncryptionService {
     keyResourceId: string,
     ciphertext: string
   ): Promise<string> {
-    const buffer = Buffer.from(ciphertext, 'utf8');
+    const buffer = Buffer.from(ciphertext, 'base64');
     const decrypted = await this.kmsClient.decrypt(keyResourceId, buffer);
     return decrypted.toString('utf8');
   }

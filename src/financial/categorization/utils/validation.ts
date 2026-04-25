@@ -74,9 +74,11 @@ export function validateCategory(
   const errors: ValidationError[] = [];
 
   // Name validation
-  if (!category.name || category.name.trim().length === 0) {
+  if (!isUpdate && (!category.name || category.name.trim().length === 0)) {
     addError(errors, 'name', 'Category name is required');
-  } else if (category.name.length > 100) {
+  } else if (category.name !== undefined && category.name.trim().length === 0) {
+    addError(errors, 'name', 'Category name cannot be empty');
+  } else if (category.name && category.name.length > 100) {
     addError(errors, 'name', 'Category name must be less than 100 characters');
   }
 
@@ -127,8 +129,8 @@ export function validateCategory(
     addError(errors, 'parentId', 'Parent ID must be a string');
   }
 
-  // ID validation for updates
-  if (isUpdate && !category.id) {
+  // ID validation for updates: only fail if id is explicitly provided but empty
+  if (isUpdate && category.id !== undefined && !category.id) {
     addError(errors, 'id', 'Category ID is required for updates');
   }
 

@@ -28,7 +28,8 @@ export function getDateRangeForPeriod(
       startDate.setDate(startDate.getDate() - 7);
       break;
     case 'monthly':
-      startDate.setMonth(startDate.getMonth() - 1);
+      startDate.setDate(1);
+      startDate.setHours(0, 0, 0, 0);
       break;
     case 'yearly':
       startDate.setFullYear(startDate.getFullYear() - 1);

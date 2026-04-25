@@ -85,7 +85,7 @@ describe('StrategyGeneratorService', () => {
 
     it('should return aggressive allocation for aggressive risk', () => {
       const allocation = (service as any).getBaseAllocation(RiskTolerance.AGGRESSIVE);
-      const equityAlloc = allocation.filter((a: any) => a.assetClass.toString().includes('EQUITY'));
+      const equityAlloc = allocation.filter((a: any) => a.assetClass.toString().toLowerCase().includes('equity'));
       const totalEquity = equityAlloc.reduce((sum: number, a: any) => sum + a.targetPercent, 0);
       expect(totalEquity).toBeGreaterThan(60);
     });

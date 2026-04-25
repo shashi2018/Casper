@@ -67,15 +67,16 @@ export class MLCategorizer {
     categoryIds: string[],
     vocabulary: Map<string, number>,
     idfValues: number[],
-    modelType: 'logistic_regression' | 'naive_bayes' | 'svm' = 'logistic_regression'
+    modelType: 'logistic_regression' | 'naive_bayes' | 'svm' = 'logistic_regression',
+    featureDimension?: number
   ): MLCategorizationModel {
     const categoryWeights = new Map<string, CategoryWeights>();
-    const featureDimension = vocabulary.size + 27; // Text + other features
+    const actualFeatureDimension = featureDimension ?? (vocabulary.size + 27);
 
     for (const categoryId of categoryIds) {
       categoryWeights.set(categoryId, {
         categoryId,
-        weights: new Array(featureDimension).fill(0).map(() => (Math.random() - 0.5) * 0.01),
+        weights: new Array(actualFeatureDimension).fill(0).map(() => (Math.random() - 0.5) * 0.01),
         bias: 0,
         trainingSamples: 0,
         lastUpdated: new Date()
@@ -176,17 +177,17 @@ export class MLCategorizer {
     // Get unique categories
     const categoryIds = [...new Set(labels)];
 
-    // Initialize model
-    this.initializeModel(categoryIds, vocabulary, idfValues);
+    // Extract features first to determine actual feature dimension
+    const featureVectors = buildFeatureMatrix(transactions, vocabulary, idfValues, this.featureConfig);
+    const featureMatrix = featureVectors.map(flattenFeatureVector);
+    const featureDimension = featureMatrix[0]?.length ?? vocabulary.size + 27;
+
+    // Initialize model with the correct feature dimension
+    this.initializeModel(categoryIds, vocabulary, idfValues, 'logistic_regression', featureDimension);
 
     if (!this.model) {
       throw new Error('Model initialization failed');
     }
-
-    // Extract features
-    const featureVectors = buildFeatureMatrix(transactions, vocabulary, idfValues, this.featureConfig);
-    const featureMatrix = featureVectors.map(flattenFeatureVector);
-    const featureDimension = featureMatrix[0].length;
 
     // Train using stochastic gradient descent
     const { learningRate, epochs, batchSize, regularization, earlyStoppingPatience, validationSplit } = config;

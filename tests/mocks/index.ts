@@ -69,9 +69,12 @@ export class MockKmsClient implements IKmsClient {
       throw new EncryptionError(this.failureMessage, this.failureType);
     }
 
-    // Simulate decryption: remove "encrypted:" prefix and decode
-    const base64Data = ciphertext.toString().replace('encrypted:', '');
-    return Buffer.from(base64Data, 'base64');
+    // Simulate decryption: require "encrypted:" prefix (set by mock encrypt)
+    const base64Data = ciphertext.toString();
+    if (!base64Data.startsWith('encrypted:')) {
+      throw new EncryptionError('Invalid ciphertext: missing encrypted: prefix', EncryptionErrorType.DECRYPTION_FAILED);
+    }
+    return Buffer.from(base64Data.slice('encrypted:'.length), 'base64');
   }
 
   async wrapKey(keyId: string, plaintext: Buffer): Promise<Buffer> {
@@ -110,13 +113,20 @@ export class MockKmsClient implements IKmsClient {
   async generateDek(keySize: number = 32): Promise<Buffer> {
     this.validateState();
     this.generateDekCallCount++;
-    
+
     if (this.shouldFail) {
       throw new EncryptionError(this.failureMessage, this.failureType);
     }
 
-    // Generate deterministic "random" bytes for testing
-    return Buffer.alloc(keySize, 0x42);
+    if (keySize < 16 || keySize > 64) {
+      throw new EncryptionError(
+        `Invalid DEK key size: ${keySize}. Must be between 16 and 64 bytes.`,
+        EncryptionErrorType.INVALID_INPUT
+      );
+    }
+
+    const crypto = require('crypto');
+    return crypto.randomBytes(keySize);
   }
 
   async getKeyMetadata(keyId: string): Promise<KeyMetadata> {
@@ -237,13 +247,21 @@ export class MockSecretManagerClient implements ISecretManagerClient {
       );
     }
 
+    // Populate cache on successful access
+    this.cache.set(secretName, {
+      value: secretVersion.payload,
+      versionId: secretVersion.versionId,
+      cachedAt: new Date(),
+      expiresAt: new Date(Date.now() + 5 * 60 * 1000)
+    });
+
     return { ...secretVersion };
   }
 
   async addSecretVersion(secretName: string, payload: string): Promise<SecretVersion> {
     this.validateState();
     this.addVersionCallCount++;
-    
+
     if (this.shouldFail) {
       throw new EncryptionError(this.failureMessage, EncryptionErrorType.SECRET_MANAGER_ERROR);
     }
@@ -273,7 +291,7 @@ export class MockSecretManagerClient implements ISecretManagerClient {
     }
 
     const versions = this.secrets.get(secretName) || [];
-    return versions.map(v => ({ ...v }));
+    return versions.map(v => ({ ...v, payload: '[REDACTED]' }));
   }
 
   async enableSecretVersion(secretName: string, versionId: string): Promise<void> {
