@@ -10,14 +10,26 @@ export interface LlmCallOptions {
   /** Override model selection entirely */
   model?: string;
   tools?: unknown[];
-  /** When true, mark the systemPrompt for prompt caching (ephemeral cache_control) */
+  /**
+   * When true (default), mark systemPrompt with cache_control: ephemeral.
+   * If systemSuffix is also provided, only systemPrompt is cached.
+   */
   cacheSystemPrompt?: boolean;
+  /**
+   * Optional dynamic content appended after systemPrompt WITHOUT cache_control.
+   * Use this for per-turn context (memory slice, retrieved facts) that changes
+   * every call and should not be part of the cached prefix.
+   */
+  systemSuffix?: string;
 }
 
 export interface LlmUsage {
   inputTokens: number;
   outputTokens: number;
+  /** Tokens served from cache (cache_read_input_tokens) */
   cachedTokens?: number;
+  /** Tokens written to cache this call (cache_creation_input_tokens) */
+  cacheWriteTokens?: number;
 }
 
 export interface LlmResponse {
@@ -28,6 +40,13 @@ export interface LlmResponse {
 
 const MAX_RETRIES = 3;
 const RETRY_BASE_MS = 1000;
+
+// Maps Anthropic model IDs to OpenRouter provider/model paths
+const OPENROUTER_MODEL_MAP: Record<string, string> = {
+  'claude-haiku-4-5-20251001': 'anthropic/claude-haiku-4-5-20251001',
+  'claude-sonnet-4-6':         'anthropic/claude-sonnet-4-6',
+  'claude-opus-4-7':           'anthropic/claude-opus-4-7',
+};
 
 let clientCache: Anthropic | null = null;
 
@@ -47,11 +66,67 @@ async function sleep(ms: number): Promise<void> {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
-export async function callLLM(options: LlmCallOptions): Promise<LlmResponse> {
+async function callViaOpenRouter(
+  model: string,
+  systemPrompt: string,
+  systemSuffix: string | undefined,
+  userMessage: string
+): Promise<LlmResponse> {
   const logger = getLogger();
-  const model = options.model ?? pickModel(options.taskType ?? 'default');
+  const apiKey = await loadSecret('OPENROUTER_API_KEY');
+  const orModel = OPENROUTER_MODEL_MAP[model] ?? `anthropic/${model}`;
+  // OpenRouter uses standard OpenAI format — concatenate suffix into system message
+  const systemContent = systemSuffix ? `${systemPrompt}\n\n${systemSuffix}` : systemPrompt;
+
+  const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Bearer ${apiKey}`,
+      'Content-Type': 'application/json',
+      'HTTP-Referer': 'https://casper-ai-assistant.app',
+      'X-Title': 'Casper',
+    },
+    body: JSON.stringify({
+      model: orModel,
+      max_tokens: 4096,
+      messages: [
+        { role: 'system', content: systemContent },
+        { role: 'user', content: userMessage },
+      ],
+    }),
+  });
+
+  if (!resp.ok) {
+    throw new Error(`OpenRouter fallback failed: HTTP ${resp.status}`);
+  }
+
+  const data = await resp.json() as {
+    choices: Array<{ message: { content: string } }>;
+    usage?: { prompt_tokens: number; completion_tokens: number };
+    model?: string;
+  };
+
+  const text = data.choices[0]?.message?.content ?? '';
+  logger.info('LLM call via OpenRouter fallback', {
+    model: orModel,
+    inputTokens: data.usage?.prompt_tokens,
+    outputTokens: data.usage?.completion_tokens,
+  });
+
+  return {
+    text,
+    model: data.model ?? orModel,
+    usage: {
+      inputTokens: data.usage?.prompt_tokens ?? 0,
+      outputTokens: data.usage?.completion_tokens ?? 0,
+    },
+  };
+}
+
+async function callViaAnthropic(options: LlmCallOptions, model: string): Promise<LlmResponse> {
+  const logger = getLogger();
   const client = await getClient();
-  const cacheEnabled = options.cacheSystemPrompt !== false; // default on
+  const cacheEnabled = options.cacheSystemPrompt !== false;
 
   const startMs = Date.now();
   logger.debug('LLM call start', {
@@ -61,11 +136,20 @@ export async function callLLM(options: LlmCallOptions): Promise<LlmResponse> {
     cacheEnabled,
   });
 
-  const systemContent: Anthropic.Messages.TextBlockParam & { cache_control?: { type: 'ephemeral' } } = {
-    type: 'text',
-    text: options.systemPrompt,
-    ...(cacheEnabled ? { cache_control: { type: 'ephemeral' } } : {}),
-  };
+  // Build the system array:
+  //   - systemPrompt gets cache_control when caching is on (stable workspace content)
+  //   - systemSuffix (dynamic memory slice) is appended WITHOUT cache_control
+  type CacheableBlock = Anthropic.Messages.TextBlockParam & { cache_control?: { type: 'ephemeral' } };
+  const systemBlocks: CacheableBlock[] = [
+    {
+      type: 'text',
+      text: options.systemPrompt,
+      ...(cacheEnabled ? { cache_control: { type: 'ephemeral' } } : {}),
+    },
+  ];
+  if (options.systemSuffix) {
+    systemBlocks.push({ type: 'text', text: options.systemSuffix });
+  }
 
   let attempt = 0;
   while (true) {
@@ -74,7 +158,7 @@ export async function callLLM(options: LlmCallOptions): Promise<LlmResponse> {
       const response = await client.messages.create({
         model,
         max_tokens: 4096,
-        system: [systemContent],
+        system: systemBlocks,
         messages: [{ role: 'user', content: options.userMessage }],
       });
 
@@ -83,10 +167,12 @@ export async function callLLM(options: LlmCallOptions): Promise<LlmResponse> {
         .map(b => b.text)
         .join('');
 
+      const rawUsage = response.usage as unknown as Record<string, unknown>;
       const usage: LlmUsage = {
         inputTokens: response.usage.input_tokens,
         outputTokens: response.usage.output_tokens,
-        cachedTokens: (response.usage as unknown as Record<string, unknown>)['cache_read_input_tokens'] as number | undefined,
+        cachedTokens: rawUsage['cache_read_input_tokens'] as number | undefined,
+        cacheWriteTokens: rawUsage['cache_creation_input_tokens'] as number | undefined,
       };
 
       logger.info('LLM call complete', {
@@ -95,7 +181,9 @@ export async function callLLM(options: LlmCallOptions): Promise<LlmResponse> {
         inputTokens: usage.inputTokens,
         outputTokens: usage.outputTokens,
         cachedTokens: usage.cachedTokens,
+        cacheWriteTokens: usage.cacheWriteTokens,
         cacheHit: (usage.cachedTokens ?? 0) > 0,
+        hasSuffix: !!options.systemSuffix,
         latencyMs: Date.now() - startMs,
       });
 
@@ -111,6 +199,28 @@ export async function callLLM(options: LlmCallOptions): Promise<LlmResponse> {
       }
       throw err;
     }
+  }
+}
+
+export async function callLLM(options: LlmCallOptions): Promise<LlmResponse> {
+  const logger = getLogger();
+  const model = options.model ?? pickModel(options.taskType ?? 'default');
+
+  try {
+    return await callViaAnthropic(options, model);
+  } catch (anthropicErr) {
+    const status = typeof (anthropicErr as Record<string, unknown>)['status'] === 'number'
+      ? (anthropicErr as { status: number }).status : 0;
+    // Only fall back for server errors and rate-limit exhaustion.
+    // Auth/client errors (4xx, no-status) won't succeed on OpenRouter either.
+    if (!isRetryable(status)) throw anthropicErr;
+
+    logger.warn('Anthropic API retries exhausted, falling back to OpenRouter', {
+      model,
+      status,
+      error: anthropicErr instanceof Error ? anthropicErr.message : String(anthropicErr),
+    });
+    return callViaOpenRouter(model, options.systemPrompt, options.systemSuffix, options.userMessage);
   }
 }
 

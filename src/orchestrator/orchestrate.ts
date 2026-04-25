@@ -2,6 +2,7 @@ import crypto from 'crypto';
 import { Firestore } from '@google-cloud/firestore';
 import { loadWorkspace } from './workspace/loader';
 import { loadMemorySlice } from '../memory/loader';
+import { extractAndStoreMemory } from '../memory/extractor';
 import { callLLM } from './llm/client';
 import { OrchestratorRequest, OrchestratorResponse } from './types';
 import { getLogger } from '../bot/utils/logger';
@@ -37,15 +38,28 @@ export async function orchestrate(
         db ? loadMemorySlice(request.userId, db) : Promise.resolve(null),
       ]);
 
-      const systemPrompt = memory?.compiled
-        ? `${workspace.concatenated}\n\n${memory.compiled}`
-        : workspace.concatenated;
-
+      // systemPrompt = stable workspace (cached); systemSuffix = dynamic memory (uncached)
+      // Splitting keeps the cached prefix identical across turns even as memory evolves.
       const llmResult = await callLLM({
-        systemPrompt,
+        systemPrompt: workspace.concatenated,
+        systemSuffix: memory?.compiled || undefined,
         userMessage: request.inputText,
         taskType: 'default',
       });
+
+      // Fire-and-forget: extract memory from this turn. Never blocks the response.
+      if (db) {
+        const chatId = request.sessionId ?? request.userId;
+        void extractAndStoreMemory(
+          request.userId,
+          chatId,
+          { userMessage: request.inputText, assistantResponse: llmResult.text },
+          db
+        ).catch((err: Error) =>
+          logger.warn('Memory extraction failed silently', { error: err.message })
+        );
+      }
+
       return { llmResult };
     })(),
     timeout,
