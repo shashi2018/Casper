@@ -43,12 +43,14 @@ export function rawBodyCapture(req: Request, res: Response, next: NextFunction):
 
 async function fetchCert(certUrl: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    https.get(certUrl, (res) => {
+    const req = https.get(certUrl, { timeout: 3000 }, (res) => {
       const chunks: Buffer[] = [];
       res.on('data', (c: Buffer) => chunks.push(c));
       res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
       res.on('error', reject);
-    }).on('error', reject);
+    });
+    req.on('timeout', () => req.destroy(new Error('Cert fetch timed out')));
+    req.on('error', reject);
   });
 }
 
@@ -104,7 +106,14 @@ async function resolveAlexaUser(
   db: Firestore
 ): Promise<string> {
   const url = `${GOOGLE_TOKENINFO_URL}?access_token=${encodeURIComponent(accessToken)}`;
-  const res = await fetch(url);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 3000);
+  const res = await fetch(url, { signal: controller.signal }).finally(() => clearTimeout(timer));
+
+  if (!res.ok) {
+    throw new Error(`Google tokeninfo rejected token: HTTP ${res.status}`);
+  }
+
   const info = (await res.json()) as GoogleTokenInfo;
 
   if (info.error || !info.email) {

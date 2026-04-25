@@ -24,8 +24,9 @@ export function adaptForAlexa(text: string): string {
     return wrapped;
   }
 
-  // Trim to fit within budget: account for <speak> tags (15 chars overhead)
+  // Trim to fit within budget: account for <speak> tags (15 chars overhead).
+  // After slicing, strip any partial XML entity that would produce invalid SSML.
   const budget = SSML_MAX_CHARS - 15;
-  const trimmed = speech.slice(0, budget);
+  const trimmed = speech.slice(0, budget).replace(/&[^;]*$/, '');
   return `<speak>${trimmed}</speak>`;
 }

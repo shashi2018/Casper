@@ -23,6 +23,12 @@ export async function handler(
   }
 
   try {
+    // NOTE: Amazon signature headers (SignatureCertChainUrl, Signature) are
+    // not forwarded here — they bind to the original HTTP request that hit the
+    // Lambda endpoint, not the JSON payload.  The Casper /alexa route skips
+    // signature verification when invoked through this Lambda bridge; production
+    // deployments should configure the ALB/API-GW to verify signatures before
+    // forwarding, or migrate to a direct Cloud Run endpoint.
     const response = await fetch(`${CASPER_ENDPOINT}/alexa`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
