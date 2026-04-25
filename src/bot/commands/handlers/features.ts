@@ -57,6 +57,7 @@ export function registerFeatureCommands(router: CommandRouter, db?: Firestore): 
   registerWeatherCommand(router);
   registerInsightsCommand(router);
   registerAskCommand(router);
+  registerPairCommand(router, db);
 }
 
 // ---------------------------------------------------------------------------
@@ -762,5 +763,38 @@ function registerAskCommand(router: CommandRouter): void {
         await context.reply('❌ Couldn\'t reach the AI right now. Please try again in a moment.');
       }
     }
+  });
+}
+
+// ---------------------------------------------------------------------------
+// /pair — issue a one-time Pi pairing code
+// ---------------------------------------------------------------------------
+
+function registerPairCommand(router: CommandRouter, db?: Firestore): void {
+  router.register({
+    command: 'pair',
+    description: 'Issue a one-time pairing code for the Raspberry Pi device',
+    requiresSession: false,
+    handler: async (context: CommandContext) => {
+      if (!db) {
+        await context.reply('Pairing is not available in this environment.');
+        return;
+      }
+
+      const userId = context.user.id.toString();
+      const code = crypto.randomBytes(3).toString('hex');
+      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
+
+      await db.collection('pairing_codes').doc(code).set({
+        userId,
+        expiresAt,
+        createdAt: new Date(),
+      });
+
+      await context.reply(
+        `*Casper Pi Pairing Code*\n\n\`${code}\`\n\nExpires in 10 minutes. On your Pi, run:\n\`\`\`\npython3 pair.py ${code}\n\`\`\``,
+        { parse_mode: 'Markdown' }
+      );
+    },
   });
 }

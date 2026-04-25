@@ -9,9 +9,11 @@ import { createSttStream, SttStream, TranscriptEvent } from './stt-service';
 import { createTtsStream } from './tts-service';
 import { orchestrate } from '../../orchestrator/orchestrate';
 import { loadSecret } from '../../utils/secrets/load-secret';
+import { logAction } from '../../autonomy/logAction';
 
 interface AuthenticatedSocket extends WebSocket {
   uid: string;
+  isPiDevice?: boolean;
 }
 
 let adminApp: admin.app.App | null = null;
@@ -52,7 +54,8 @@ function bindSttEvents(
   socket: WebSocket,
   uid: string,
   session: VoiceSession,
-  db?: Firestore
+  db?: Firestore,
+  isPiDevice?: boolean
 ): void {
   stt.on('transcript', (event: TranscriptEvent) => {
     if (!event.isFinal) {
@@ -70,6 +73,19 @@ function bindSttEvents(
       .then((response) => {
         send(socket, { type: 'response', text: response.text });
         send(socket, { type: 'status', status: 'speaking' });
+
+        if (isPiDevice && db) {
+          logAction({
+            user_id: uid,
+            domain: 'voice',
+            action_type: 'voice_turn',
+            description: event.text.slice(0, 200),
+            status: 'executed',
+            autonomy_level: 'auto',
+            urgency: 'brief',
+            interface: 'pi',
+          }, db).catch(() => { /* non-fatal */ });
+        }
 
         const tts = createTtsStream(response.text);
         tts.on('data', (chunk: { mimeType: string; data: Buffer }) => {
@@ -120,6 +136,7 @@ export function attachVoiceWebSocket(server: http.Server, db?: Firestore): void 
     }
 
     let uid: string;
+    let isPiDevice = false;
     try {
       const decoded = await getAdminApp().auth().verifyIdToken(token);
       uid = decoded.uid;
@@ -128,6 +145,7 @@ export function attachVoiceWebSocket(server: http.Server, db?: Firestore): void 
       try {
         const { userId } = await verifyDeviceToken(token);
         uid = userId;
+        isPiDevice = true;
       } catch {
         socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
         socket.destroy();
@@ -138,6 +156,7 @@ export function attachVoiceWebSocket(server: http.Server, db?: Firestore): void 
     wss.handleUpgrade(req, socket, head, (ws) => {
       const authedSocket = ws as AuthenticatedSocket;
       authedSocket.uid = uid;
+      authedSocket.isPiDevice = isPiDevice;
       wss.emit('connection', authedSocket, req);
     });
   });
@@ -157,7 +176,7 @@ export function attachVoiceWebSocket(server: http.Server, db?: Firestore): void 
       if (!session.stt) {
         const stt = createSttStream();
         session.stt = stt;
-        bindSttEvents(stt, ws, authedSocket.uid, session, db);
+        bindSttEvents(stt, ws, authedSocket.uid, session, db, authedSocket.isPiDevice);
         send(ws, { type: 'status', status: 'listening' });
       }
 
