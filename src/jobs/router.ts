@@ -5,6 +5,10 @@ import { sendMorningBrief } from './briefs/morning';
 import { sendNewsBrief } from './briefs/news';
 import { sendMeetingBrief } from './briefs/meeting';
 import { runAnomalyScan } from './alerts/anomalyScan';
+import { runTravelAlert } from './alerts/travelAlert';
+import { runHealthGoalAlert } from './alerts/healthGoalAlert';
+import { runMeetingPrepCheck } from '../calendar/meetingPrepCheck';
+import { runMemorySummary } from '../memory/summarizer';
 import { getLogger } from '../bot/utils/logger';
 import { loadSecret } from '../utils/secrets/load-secret';
 
@@ -97,6 +101,70 @@ export function createJobsRouter(db: Firestore): Router {
         res.json({ ok: true });
       } catch (err) {
         logger.error('Anomaly scan job failed', err as Error);
+        res.status(500).json({ error: 'Job failed' });
+      }
+    })();
+  });
+
+  router.post('/travel-alert', (req: Request, res: Response): void => {
+    const userId: string = process.env.CASPER_USER_ID ?? '';
+    const chatId: string = process.env.CASPER_TELEGRAM_CHAT_ID ?? '';
+
+    void (async () => {
+      try {
+        await runTravelAlert({ userId, telegramChatId: chatId, db });
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error('Travel alert job failed', err as Error);
+        res.status(500).json({ error: 'Job failed' });
+      }
+    })();
+  });
+
+  router.post('/health-goal-alert', (req: Request, res: Response): void => {
+    const userId: string = process.env.CASPER_USER_ID ?? '';
+    const chatId: string = process.env.CASPER_TELEGRAM_CHAT_ID ?? '';
+
+    void (async () => {
+      try {
+        await runHealthGoalAlert({ userId, telegramChatId: chatId, db });
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error('Health goal alert job failed', err as Error);
+        res.status(500).json({ error: 'Job failed' });
+      }
+    })();
+  });
+
+  router.post('/meeting-prep-check', (req: Request, res: Response): void => {
+    const userId: string = process.env.CASPER_USER_ID ?? '';
+    const chatId: string = process.env.CASPER_TELEGRAM_CHAT_ID ?? '';
+
+    void (async () => {
+      try {
+        await runMeetingPrepCheck({ userId, telegramChatId: chatId, db });
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error('Meeting prep check job failed', err as Error);
+        res.status(500).json({ error: 'Job failed' });
+      }
+    })();
+  });
+
+  router.post('/memory-summary', (req: Request, res: Response): void => {
+    const userId: string = process.env.CASPER_USER_ID ?? '';
+
+    if (!userId) {
+      res.status(500).json({ error: 'CASPER_USER_ID not set' });
+      return;
+    }
+
+    void (async () => {
+      try {
+        await runMemorySummary(userId, db);
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error('Memory summary job failed', err as Error);
         res.status(500).json({ error: 'Job failed' });
       }
     })();
