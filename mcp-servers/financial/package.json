@@ -1,0 +1,21 @@
+{
+  "name": "@casper/mcp-financial",
+  "version": "0.1.0",
+  "description": "Casper financial MCP server — Plaid accounts, transactions, anomalies, categorization",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "dev": "ts-node src/index.ts"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^7.0.0",
+    "express": "^5.2.1"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "@types/express": "^5.0.6",
+    "@types/node": "^25.5.2",
+    "ts-node": "^10.x"
+  }
+}
