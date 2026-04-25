@@ -35,6 +35,8 @@ def main():
     client_proc = None
 
     def cleanup(signum=None, frame=None):
+        if client_proc and client_proc.poll() is None:
+            client_proc.terminate()
         stream.close()
         pa.terminate()
         porcupine.delete()

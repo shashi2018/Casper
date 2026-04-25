@@ -5,10 +5,9 @@ import { Firestore } from '@google-cloud/firestore';
 import * as jwt from 'jsonwebtoken';
 import { loadSecret } from '../../utils/secrets/load-secret';
 import { getLogger } from '../../bot/utils/logger';
+import { generatePairingCode } from '../services/devicePairing';
 
 const DEVICE_JWT_EXPIRY_SECS = 30 * 24 * 60 * 60; // 30 days
-const CODE_EXPIRY_MS = 10 * 60 * 1000; // 10 minutes
-const CODE_BYTES = 3;
 
 const PairSchema = z.object({
   deviceId: z.string().min(1),
@@ -41,10 +40,12 @@ export function createDeviceRouter(db?: Firestore): Router {
       return;
     }
 
-    const clientBuf = Buffer.from(clientSecret);
-    const serverBuf = Buffer.from(serverSecret);
-    if (clientBuf.length !== serverBuf.length ||
-        !crypto.timingSafeEqual(clientBuf, serverBuf)) {
+    // HMAC both values to a fixed 32-byte digest before comparing, so
+    // timingSafeEqual is truly constant-time regardless of input length.
+    const hmacKey = Buffer.from('casper-auth');
+    const clientHash = crypto.createHmac('sha256', hmacKey).update(clientSecret).digest();
+    const serverHash = crypto.createHmac('sha256', hmacKey).update(serverSecret).digest();
+    if (!crypto.timingSafeEqual(clientHash, serverHash)) {
       res.status(401).json({ error: 'Invalid secret' });
       return;
     }
@@ -56,18 +57,13 @@ export function createDeviceRouter(db?: Firestore): Router {
     }
 
     const { userId } = parsed.data;
-    const code = crypto.randomBytes(CODE_BYTES).toString('hex');
-    const now = Date.now();
-    const expiresAt = new Date(now + CODE_EXPIRY_MS);
 
-    if (db) {
-      await db.collection('pairing_codes').doc(code).set({
-        userId,
-        expiresAt,
-        createdAt: new Date(now),
-      });
+    if (!db) {
+      res.status(503).json({ error: 'Database unavailable' });
+      return;
     }
 
+    const { code, expiresAt } = await generatePairingCode(userId, db);
     res.json({ code, expiresAt: expiresAt.toISOString() });
   });
 
@@ -105,12 +101,8 @@ export function createDeviceRouter(db?: Firestore): Router {
 
     const { userId } = codeData;
 
-    await codeRef.delete();
-    await db.collection('pi_devices').doc(deviceId).set({
-      userId,
-      pairedAt: new Date(),
-    });
-
+    // Load JWT secret before any Firestore writes — fail fast so the pairing
+    // code is not consumed without a token being issued.
     let jwtSecret: string;
     try {
       jwtSecret = await loadSecret('CASPER_DEVICE_JWT_SECRET');
@@ -121,6 +113,12 @@ export function createDeviceRouter(db?: Firestore): Router {
       res.status(500).json({ error: 'Server configuration error' });
       return;
     }
+
+    await codeRef.delete();
+    await db.collection('pi_devices').doc(deviceId).set({
+      userId,
+      pairedAt: new Date(),
+    });
 
     const token = jwt.sign(
       { sub: deviceId, userId },

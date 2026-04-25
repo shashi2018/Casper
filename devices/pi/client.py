@@ -91,47 +91,73 @@ async def run():
     tts_buffer = bytearray()
     set_led_status('idle')
 
+    _stop = asyncio.Event()
+
     try:
         async with websockets.connect(uri) as ws:
             async def send_audio():
                 try:
-                    while True:
-                        chunk = await asyncio.get_event_loop().run_in_executor(
+                    loop = asyncio.get_event_loop()
+                    while not _stop.is_set():
+                        chunk = await loop.run_in_executor(
                             None,
                             lambda: mic_stream.read(CHUNK, exception_on_overflow=False),
                         )
+                        if _stop.is_set():
+                            break
                         await ws.send(chunk)
                 except Exception as exc:
                     print(f'Audio send error: {exc}', file=sys.stderr)
+                finally:
+                    _stop.set()
 
             async def receive_messages():
                 nonlocal tts_buffer
-                async for message in ws:
-                    if isinstance(message, bytes):
-                        tts_buffer.extend(message)
-                    else:
-                        import json
-                        try:
-                            msg = json.loads(message)
-                        except json.JSONDecodeError:
-                            continue
+                import json
+                try:
+                    async for message in ws:
+                        if isinstance(message, bytes):
+                            tts_buffer.extend(message)
+                        else:
+                            try:
+                                msg = json.loads(message)
+                            except json.JSONDecodeError:
+                                continue
 
-                        msg_type = msg.get('type')
-                        if msg_type == 'status':
-                            status = msg.get('status', 'idle')
-                            set_led_status(status)
-                            if status == 'idle' and tts_buffer:
-                                play_audio_bytes(bytes(tts_buffer), pa)
+                            msg_type = msg.get('type')
+                            if msg_type == 'status':
+                                status = msg.get('status', 'idle')
+                                set_led_status(status)
+                                if status == 'idle' and tts_buffer:
+                                    play_audio_bytes(bytes(tts_buffer), pa)
+                                    tts_buffer = bytearray()
+                            elif msg_type == 'response':
                                 tts_buffer = bytearray()
-                        elif msg_type == 'transcript':
-                            pass
-                        elif msg_type == 'response':
-                            tts_buffer = bytearray()
-                        elif msg_type == 'error':
-                            print(f"Server error: {msg.get('message')}", file=sys.stderr)
-                            set_led_status('idle')
+                            elif msg_type == 'error':
+                                print(f"Server error: {msg.get('message')}", file=sys.stderr)
+                                set_led_status('idle')
+                except Exception as exc:
+                    print(f'Receive error: {exc}', file=sys.stderr)
+                finally:
+                    _stop.set()
 
-            await asyncio.gather(send_audio(), receive_messages())
+            # Cancel whichever task is still running after one finishes
+            send_task = asyncio.create_task(send_audio())
+            recv_task = asyncio.create_task(receive_messages())
+            try:
+                done, pending = await asyncio.wait(
+                    {send_task, recv_task},
+                    return_when=asyncio.FIRST_COMPLETED,
+                )
+                for task in pending:
+                    task.cancel()
+                    try:
+                        await task
+                    except (asyncio.CancelledError, Exception):
+                        pass
+            except Exception:
+                send_task.cancel()
+                recv_task.cancel()
     except Exception as exc:
         print(f'WebSocket error: {exc}', file=sys.stderr)
         sys.exit(1)

@@ -10,6 +10,7 @@
 
 import crypto from 'crypto';
 import { Firestore } from '@google-cloud/firestore';
+import { generatePairingCode } from '../../../api/services/devicePairing';
 import { CommandRouter } from '../router';
 import { CommandContext } from '../../types/telegram';
 import { askGemini } from '../../services/gemini';
@@ -782,14 +783,7 @@ function registerPairCommand(router: CommandRouter, db?: Firestore): void {
       }
 
       const userId = context.user.id.toString();
-      const code = crypto.randomBytes(3).toString('hex');
-      const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
-
-      await db.collection('pairing_codes').doc(code).set({
-        userId,
-        expiresAt,
-        createdAt: new Date(),
-      });
+      const { code } = await generatePairingCode(userId, db);
 
       await context.reply(
         `*Casper Pi Pairing Code*\n\n\`${code}\`\n\nExpires in 10 minutes. On your Pi, run:\n\`\`\`\npython3 pair.py ${code}\n\`\`\``,
