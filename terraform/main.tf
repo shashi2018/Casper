@@ -276,5 +276,31 @@ resource "google_monitoring_dashboard" "casper_dashboard" {
 }
 
 # -----------------------------------------------------------------------
+# KMS Module
+# -----------------------------------------------------------------------
+
+module "kms" {
+  source      = "./modules/kms"
+  project_id  = local.project_id
+  environment = local.environment
+
+  common_labels = local.common_labels
+
+  depends_on = [google_project_service.casper_apis]
+}
+
+# -----------------------------------------------------------------------
+# Secrets Module
+# -----------------------------------------------------------------------
+
+module "secrets" {
+  source      = "./modules/secrets"
+  project_id  = local.project_id
+  environment = local.environment
+
+  depends_on = [google_project_service.casper_apis]
+}
+
+# -----------------------------------------------------------------------
 # Outputs moved to outputs.tf to avoid duplication
 # -----------------------------------------------------------------------

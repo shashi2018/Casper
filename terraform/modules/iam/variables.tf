@@ -207,3 +207,15 @@ variable "name_suffix" {
   type        = string
   default     = ""
 }
+
+variable "kms_encrypter_decrypter_members" {
+  description = "Service account members to grant roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  type        = set(string)
+  default     = []
+}
+
+variable "secret_accessor_members" {
+  description = "Service account members to grant roles/secretmanager.secretAccessor"
+  type        = set(string)
+  default     = []
+}

@@ -57,6 +57,11 @@ locals {
       }
     ]
   ])
+
+  # Default crypto key names for reference:
+  #   user-data:      user-pii-key       (algorithm: google_symmetric_encryption / GOOGLE_SYMMETRIC_ENCRYPTION)
+  #   financial-data: payment-key
+  #   api-keys:       api-credential-key
 }
 
 # -----------------------------------------------------------------------

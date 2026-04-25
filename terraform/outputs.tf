@@ -84,6 +84,11 @@ output "kms_key_rings" {
   value       = module.kms.key_rings
 }
 
+output "key_ring_ids" {
+  description = "Map of KMS key ring IDs"
+  value       = module.kms.key_ring_ids
+}
+
 output "kms_crypto_keys" {
   description = "Map of created KMS crypto keys"
   value       = module.kms.crypto_keys

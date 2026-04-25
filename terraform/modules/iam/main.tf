@@ -247,6 +247,28 @@ resource "google_project_iam_member" "additional_bindings" {
 }
 
 # -----------------------------------------------------------------------
+# KMS & Secret Manager Access Bindings
+# -----------------------------------------------------------------------
+
+# Grant KMS encrypt/decrypt access to configured service accounts
+resource "google_project_iam_member" "kms_encrypter_decrypter" {
+  for_each = var.kms_encrypter_decrypter_members
+
+  project = var.project_id
+  role    = "roles/cloudkms.cryptoKeyEncrypterDecrypter"
+  member  = each.value
+}
+
+# Grant Secret Manager accessor role to configured service accounts
+resource "google_project_iam_member" "secret_accessor" {
+  for_each = var.secret_accessor_members
+
+  project = var.project_id
+  role    = "roles/secretmanager.secretAccessor"
+  member  = each.value
+}
+
+# -----------------------------------------------------------------------
 # Service Account Keys (Optional - for non-workload identity scenarios)
 # -----------------------------------------------------------------------
 
