@@ -17,6 +17,7 @@ import { attachVoiceWebSocket } from './voice/websocket';
 import { createOrchestratorRouter } from '../orchestrator/route';
 import { createJobsRouter } from '../jobs/router';
 import { createShortcutRouter } from '../api/routes/shortcut';
+import { createAlexaRouter } from '../api/routes/alexa';
 import helmet from 'helmet';
 import { Firestore } from '@google-cloud/firestore';
 import { WebhookHandler } from './webhook/handler';
@@ -459,6 +460,9 @@ export async function createServer(
 
   // iOS Shortcut endpoint — shared-secret auth, no JWT required
   app.use('/shortcut', createShortcutRouter(db));
+
+  // Alexa Custom Skill endpoint — Amazon signature verification + account linking
+  app.use('/alexa', createAlexaRouter(db));
 
   // 404 handler
   app.use((req: Request, res: Response) => {

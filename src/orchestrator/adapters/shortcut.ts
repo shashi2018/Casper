@@ -1,20 +1,5 @@
 import { AdapterOutput } from './types';
-
-function stripMarkdown(text: string): string {
-  return text
-    .replace(/```[\s\S]*?```/g, (match) => {
-      // Extract the raw code text from fences for speak/show
-      return match.replace(/```[^\n]*\n?/g, '').replace(/```/g, '').trim();
-    })
-    .replace(/`([^`]+)`/g, '$1')
-    .replace(/^#{1,6}\s+/gm, '')
-    .replace(/\[([^\]]+)\]\([^)]*\)/g, '$1')
-    .replace(/\*\*([^*]+)\*\*/g, '$1')
-    .replace(/\*([^*]+)\*/g, '$1')
-    .replace(/__([^_]+)__/g, '$1')
-    .replace(/_([^_]+)_/g, '$1')
-    .trim();
-}
+import { stripMarkdown } from './markdown';
 
 function toSpeak(text: string): string {
   // For speech: also collapse multiple blank lines to a single newline
