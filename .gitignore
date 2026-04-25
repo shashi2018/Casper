@@ -47,3 +47,4 @@ Thumbs.db
 coverage/
 tests/node_modules/
 cloudrun-env.yaml
+.worktrees/
