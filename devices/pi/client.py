@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Casper Pi voice client — streams mic audio to Casper WebSocket, plays TTS audio."""
 import asyncio
+import json
 import os
 import sys
 
@@ -113,7 +114,6 @@ async def run():
 
             async def receive_messages():
                 nonlocal tts_buffer
-                import json
                 try:
                     async for message in ws:
                         if isinstance(message, bytes):
