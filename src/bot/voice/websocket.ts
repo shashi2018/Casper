@@ -2,11 +2,13 @@ import http from 'http';
 import { URL } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as admin from 'firebase-admin';
+import * as jwt from 'jsonwebtoken';
 import { Firestore } from '@google-cloud/firestore';
 import { logInfo, logError } from '../utils/logger';
 import { createSttStream, SttStream, TranscriptEvent } from './stt-service';
 import { createTtsStream } from './tts-service';
 import { orchestrate } from '../../orchestrator/orchestrate';
+import { loadSecret } from '../../utils/secrets/load-secret';
 
 interface AuthenticatedSocket extends WebSocket {
   uid: string;
@@ -21,6 +23,17 @@ function getAdminApp(): admin.app.App {
       : admin.initializeApp({ projectId: process.env.GOOGLE_CLOUD_PROJECT || 'casper-2369' });
   }
   return adminApp;
+}
+
+interface DeviceTokenPayload {
+  sub: string;
+  userId: string;
+}
+
+async function verifyDeviceToken(token: string): Promise<{ userId: string; deviceId: string }> {
+  const secret = await loadSecret('CASPER_DEVICE_JWT_SECRET');
+  const payload = jwt.verify(token, secret, { algorithms: ['HS256'] }) as DeviceTokenPayload;
+  return { userId: payload.userId, deviceId: payload.sub };
 }
 
 function send(socket: WebSocket, payload: object): void {
@@ -106,20 +119,27 @@ export function attachVoiceWebSocket(server: http.Server, db?: Firestore): void 
       return;
     }
 
+    let uid: string;
     try {
       const decoded = await getAdminApp().auth().verifyIdToken(token);
-      const uid = decoded.uid;
-
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        const authedSocket = ws as AuthenticatedSocket;
-        authedSocket.uid = uid;
-        wss.emit('connection', authedSocket, req);
-      });
-    } catch (err) {
-      logError('WebSocket auth failed', err as Error);
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
+      uid = decoded.uid;
+    } catch {
+      // Not a Firebase token — try device JWT
+      try {
+        const { userId } = await verifyDeviceToken(token);
+        uid = userId;
+      } catch {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
     }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const authedSocket = ws as AuthenticatedSocket;
+      authedSocket.uid = uid;
+      wss.emit('connection', authedSocket, req);
+    });
   });
 
   wss.on('connection', (ws: WebSocket, _req: http.IncomingMessage) => {
