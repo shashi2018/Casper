@@ -1,0 +1,28 @@
+import * as fs from 'fs';
+import * as path from 'path';
+import { Firestore } from '@google-cloud/firestore';
+import { callLLM } from '../../llm/client';
+import { loadMemorySlice } from '../../../memory/loader';
+import { OrchestratorRequest, OrchestratorResponse } from '../../types';
+
+const SYSTEM_PROMPT = fs.readFileSync(
+  path.join(__dirname, 'workspace', 'SYSTEM.md'),
+  'utf-8'
+);
+
+export async function runBriefingAgent(
+  request: OrchestratorRequest,
+  db?: Firestore
+): Promise<OrchestratorResponse> {
+  const memory = db ? await loadMemorySlice(request.userId, db) : null;
+
+  const result = await callLLM({
+    systemPrompt: SYSTEM_PROMPT,
+    systemSuffix: memory?.compiled || undefined,
+    userMessage: request.inputText,
+    taskType: 'brief', // Sonnet
+    cacheSystemPrompt: true,
+  });
+
+  return { text: result.text };
+}

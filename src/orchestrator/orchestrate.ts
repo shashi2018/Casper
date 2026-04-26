@@ -1,13 +1,27 @@
 import crypto from 'crypto';
 import { Firestore } from '@google-cloud/firestore';
-import { loadWorkspace } from './workspace/loader';
-import { loadMemorySlice } from '../memory/loader';
 import { extractAndStoreMemory } from '../memory/extractor';
-import { callLLM } from './llm/client';
+import { logAction } from '../autonomy/logAction';
+import { classifyIntent, SubagentName } from './subagents/router';
+import { runBriefingAgent } from './subagents/briefing/agent';
+import { runFinanceAgent } from './subagents/finance/agent';
+import { runLifeAgent } from './subagents/life/agent';
 import { OrchestratorRequest, OrchestratorResponse } from './types';
 import { getLogger } from '../bot/utils/logger';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+
+async function dispatchToSubagent(
+  subagent: SubagentName,
+  request: OrchestratorRequest,
+  db?: Firestore
+): Promise<OrchestratorResponse> {
+  switch (subagent) {
+    case 'briefing': return runBriefingAgent(request, db);
+    case 'finance':  return runFinanceAgent(request, db);
+    case 'life':     return runLifeAgent(request, db);
+  }
+}
 
 export async function orchestrate(
   request: OrchestratorRequest,
@@ -31,21 +45,15 @@ export async function orchestrate(
     setTimeout(() => reject(new Error('TIMEOUT')), timeoutMs)
   );
 
-  const { llmResult } = await Promise.race([
+  const { llmResponse, subagent } = await Promise.race([
     (async () => {
-      const [workspace, memory] = await Promise.all([
-        loadWorkspace(request.userId, db),
-        db ? loadMemorySlice(request.userId, db) : Promise.resolve(null),
-      ]);
+      // Classify intent with Haiku, then dispatch to the appropriate subagent.
+      // Classification and dispatch are sequential (dispatch needs the label).
+      const subagent = await classifyIntent(request.inputText);
 
-      // systemPrompt = stable workspace (cached); systemSuffix = dynamic memory (uncached)
-      // Splitting keeps the cached prefix identical across turns even as memory evolves.
-      const llmResult = await callLLM({
-        systemPrompt: workspace.concatenated,
-        systemSuffix: memory?.compiled || undefined,
-        userMessage: request.inputText,
-        taskType: 'default',
-      });
+      logger.info('Intent classified', { requestId, userIdHash, subagent });
+
+      const llmResponse = await dispatchToSubagent(subagent, request, db);
 
       // Fire-and-forget: extract memory from this turn. Never blocks the response.
       if (db) {
@@ -53,14 +61,32 @@ export async function orchestrate(
         void extractAndStoreMemory(
           request.userId,
           chatId,
-          { userMessage: request.inputText, assistantResponse: llmResult.text },
+          { userMessage: request.inputText, assistantResponse: llmResponse.text },
           db
         ).catch((err: Error) =>
           logger.warn('Memory extraction failed silently', { error: err.message })
         );
+
+        // Log turn to action_log for subagent analytics — non-fatal, fire-and-forget.
+        void logAction(
+          {
+            user_id: request.userId,
+            domain: 'orchestrator',
+            action_type: 'turn',
+            description: `Turn handled by ${subagent} subagent`,
+            status: 'executed',
+            autonomy_level: 'observe',
+            urgency: 'brief',
+            subagent,
+            interface: request.channel !== 'telegram' ? request.channel : undefined,
+          },
+          db
+        ).catch((err: Error) =>
+          logger.warn('Turn log write failed silently', { error: err.message })
+        );
       }
 
-      return { llmResult };
+      return { llmResponse, subagent };
     })(),
     timeout,
   ]);
@@ -68,11 +94,9 @@ export async function orchestrate(
   logger.info('Orchestration complete', {
     requestId,
     userIdHash,
-    model: llmResult.model,
-    inputTokens: llmResult.usage.inputTokens,
-    outputTokens: llmResult.usage.outputTokens,
+    subagent,
     latencyMs: Date.now() - startMs,
   });
 
-  return { text: llmResult.text };
+  return llmResponse;
 }
