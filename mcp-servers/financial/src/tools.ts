@@ -66,10 +66,9 @@ export async function getAnomalies(
   _days = 30
 ): Promise<AnomalyInfo[]> {
   // Anomalies are not persisted to their own collection; they are logged to
-  // action_log by executeIfAllowed when runAnomalyScan() fires surfaceAnomaly().
+  // users/${userId}/action_log by executeIfAllowed when surfaceAnomaly() fires.
   const snap = await db
-    .collection('action_log')
-    .where('user_id', '==', userId)
+    .collection(`users/${userId}/action_log`)
     .where('domain', '==', 'financial')
     .where('action_type', '==', 'flag_anomaly')
     .orderBy('ts_created', 'desc')

@@ -21,9 +21,9 @@ export async function getTravelAlerts(
 ): Promise<TravelAlertInfo[]> {
   const since = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
 
+  // action_log is a subcollection at users/${userId}/action_log
   const snap = await db
-    .collection('action_log')
-    .where('user_id', '==', userId)
+    .collection(`users/${userId}/action_log`)
     .where('domain', '==', 'travel')
     .where('action_type', '==', 'push_disruption_alert')
     .where('ts_created', '>=', since)
@@ -52,9 +52,9 @@ export async function getPendingProposals(
   userId: string,
   db: Firestore
 ): Promise<PendingProposalInfo[]> {
+  // action_log is a subcollection at users/${userId}/action_log
   const snap = await db
-    .collection('action_log')
-    .where('user_id', '==', userId)
+    .collection(`users/${userId}/action_log`)
     .where('status', '==', 'proposed')
     .where('urgency', '==', 'brief')
     .orderBy('ts_created', 'asc')
