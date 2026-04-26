@@ -235,7 +235,7 @@ Full historical task detail for completed phases is preserved in git history and
 **Sequencing:** Tasks 10.2, 10.3, 10.4 are independent — run in parallel if possible. Task 10.1 benefits from all three being done first. Task 10.5 goes last.
 
 ### Task 10.1 — Wire MCP tools into subagents
-- [ ] Status: not started
+- [ ] Status: code-verified 2026-04-26 (missing: live tool-call appears in action_log — needs running orchestrator + real Anthropic API key); see `plans/phase-10-verification-2026-04-26.md`
 - **Prereqs:** Phase 9 complete (it is)
 - **Files touched:** `src/orchestrator/subagents/briefing/agent.ts`, `src/orchestrator/subagents/finance/agent.ts`, `src/orchestrator/subagents/life/agent.ts`, `src/orchestrator/llm/client.ts`, each subagent's `workspace/SYSTEM.md`
 - **Acceptance criteria:**
@@ -249,7 +249,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** `plans/phase-10-design-notes.md` §10.1; CCA Agentic Architecture domain
 
 ### Task 10.2 — Prompt caching (task 6.1.8)
-- [ ] Status: not started
+- [ ] Status: code-verified 2026-04-26 (missing: `cache_read_input_tokens > 0` on second-call against live Anthropic API; deviation: implementation caches the full concatenated workspace prompt as one block, not 4 separate IDENTITY/SOUL/TOOLS/AGENTS blocks — same caching outcome); see verification report
 - **Prereqs:** None
 - **Files touched:** `src/orchestrator/llm/client.ts`, `src/orchestrator/llm/tiering.ts`
 - **Acceptance criteria:**
@@ -263,7 +263,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** `plans/phase-10-design-notes.md` §10.2; Anthropic prompt caching docs
 
 ### Task 10.3 — Memory layer (task 7.3)
-- [ ] Status: not started (stub exists at `src/memory/`)
+- [ ] Status: code-verified 2026-04-26 (missing: cross-session recall test — multi-turn convo, /clear, ask in new session; needs live system); summarizer is implemented but daily Cloud Scheduler trigger needs to be deployed; see verification report
 - **Prereqs:** None
 - **Files touched:** `src/memory/extractor.ts`, `src/memory/loader.ts`, new `src/memory/summarizer.ts`, new `src/memory/retrieval.ts`, `src/memory/types.ts`, `src/jobs/` (new daily summarizer job)
 - **Acceptance criteria:**
@@ -277,7 +277,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** `plans/phase-10-design-notes.md` §10.3; Section 7 of complete-reference
 
 ### Task 10.4 — Real-time alerts (task 7.2)
-- [ ] Status: not started
+- [ ] Status: code-verified 2026-04-26 (missing: synthetic anomaly fixture trigger end-to-end — confirm Telegram inline buttons + action_log proposed/rejected entries); see verification report
 - **Prereqs:** Phase 7.1 (Cloud Scheduler, done), Phase 6.3 autonomy framework (done)
 - **Files touched:** `src/jobs/alerts/healthGoalAlert.ts`, `src/jobs/alerts/travelAlert.ts`, new `src/financial/anomalySurfacing.ts`, new `src/calendar/meetingPrepCheck.ts`, new `src/travel/disruptionWatcher.ts`, `src/jobs/router.ts`
 - **Acceptance criteria:**
@@ -292,7 +292,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** `plans/phase-10-design-notes.md` §10.4; Section 6 of complete-reference
 
 ### Task 10.5 — LLM streaming
-- [ ] Status: not started
+- [ ] Status: code-verified 2026-04-26 with **two code-level gaps** + behavioral verification missing. Code gaps: (1) agentic-loop streaming falls back to buffered (`callLLMStream` with `tools` calls `callLLM` and yields the full text in one chunk, per `client.ts:344-348`) — does not stream tool_use → tool_result → resumption as the spec requires; (2) no graceful fallback to buffered `callLLM` if stream errors mid-response (the comment in `client.ts:355` acknowledges the omission). Behavioral missing: voice latency ≥30% improvement measurement. See verification report.
 - **Prereqs:** 10.1 (stable agentic loop)
 - **Files touched:** `src/orchestrator/llm/client.ts`, `src/bot/voice/websocket.ts`, `src/bot/webhook/handler.ts`
 - **Acceptance criteria:**
