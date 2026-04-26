@@ -35,4 +35,6 @@ export interface OrchestratorResponse {
     ssml?: boolean;
     markdown?: boolean;
   };
+  /** Tool names called during subagent processing (empty if no tools were used). */
+  toolCalls?: string[];
 }

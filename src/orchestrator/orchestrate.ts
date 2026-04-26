@@ -106,6 +106,7 @@ export async function orchestrate(
                 input_tokens: llmResponse.usage.inputTokens,
                 output_tokens: llmResponse.usage.outputTokens,
               } : {}),
+              ...(llmResponse.toolCalls?.length ? { tool_calls: llmResponse.toolCalls } : {}),
             },
           },
           db

@@ -3,12 +3,20 @@ import * as path from 'path';
 import { Firestore } from '@google-cloud/firestore';
 import { callLLM } from '../../llm/client';
 import { loadMemorySlice } from '../../../memory/loader';
+import {
+  getNewsToolDefinitions,
+  getHealthToolDefinitions,
+  callNewsTool,
+  callHealthTool,
+} from '../../mcp-registry';
 import { SubagentRequest, OrchestratorResponse } from '../../types';
 
 const SYSTEM_PROMPT = fs.readFileSync(
   path.join(__dirname, 'workspace', 'SYSTEM.md'),
   'utf-8'
 );
+
+const NEWS_TOOL_NAMES = new Set(getNewsToolDefinitions().map(t => t.name));
 
 export async function runBriefingAgent(
   request: SubagentRequest,
@@ -19,13 +27,26 @@ export async function runBriefingAgent(
   const suffixParts = [memory?.compiled, request._turnsContext].filter(Boolean) as string[];
   const systemSuffix = suffixParts.length > 0 ? suffixParts.join('\n\n') : undefined;
 
+  const tools = [...getNewsToolDefinitions(), ...getHealthToolDefinitions()].map(def => ({
+    name: def.name,
+    description: def.description,
+    input_schema: def.input_schema,
+  }));
+
   const result = await callLLM({
     systemPrompt: SYSTEM_PROMPT,
     systemSuffix,
     userMessage: request.inputText,
-    taskType: 'brief', // Sonnet
+    taskType: 'brief',
     cacheSystemPrompt: true,
+    tools,
+    toolExecutor: async (toolName, toolInput) => {
+      if (NEWS_TOOL_NAMES.has(toolName)) {
+        return callNewsTool(toolName, toolInput, db);
+      }
+      return callHealthTool(toolName, toolInput, db);
+    },
   });
 
-  return { text: result.text, usage: result.usage };
+  return { text: result.text, usage: result.usage, toolCalls: result.toolCalls };
 }
