@@ -128,7 +128,7 @@ function bindSttEvents(
             action_type: 'voice_turn',
             description: event.text.slice(0, 200),
             status: 'executed',
-            autonomy_level: 'auto',
+            autonomy_level: 'supervised',
             urgency: 'brief',
             interface: 'pi',
           }, db).catch(() => { /* non-fatal */ });

@@ -352,6 +352,7 @@ export async function* callLLMStream(options: LlmCallOptions): AsyncIterable<str
   const model = options.model ?? pickModel(options.taskType ?? 'default');
   const systemBlocks = buildSystemBlocks(options);
 
+  // No retry or OpenRouter fallback here — tool-use calls above use the buffered path which has both.
   const stream = client.messages.stream({
     model,
     max_tokens: 4096,
