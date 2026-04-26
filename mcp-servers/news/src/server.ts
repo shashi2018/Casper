@@ -16,7 +16,6 @@ const TOOL_DEFINITIONS = [
       properties: {
         hours: { type: 'number', description: 'Look-back window in hours (default 12)' },
       },
-      required: [],
     },
   },
 ];
