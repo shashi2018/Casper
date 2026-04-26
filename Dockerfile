@@ -25,11 +25,12 @@ COPY --from=builder /app/src/bot/node_modules ./src/bot/node_modules
 COPY --from=builder /app/package.json ./package.json
 
 # Workspace prompt files are not compiled by tsc; copy them next to the JS output.
-# __dirname in compiled agents points to dist/orchestrator/..., so place .md files there.
-COPY --from=builder /app/src/orchestrator/workspace/files ./dist/orchestrator/workspace/files
-COPY --from=builder /app/src/orchestrator/subagents/briefing/workspace ./dist/orchestrator/subagents/briefing/workspace
-COPY --from=builder /app/src/orchestrator/subagents/finance/workspace ./dist/orchestrator/subagents/finance/workspace
-COPY --from=builder /app/src/orchestrator/subagents/life/workspace ./dist/orchestrator/subagents/life/workspace
+# rootDir is "./" so tsc writes src/... to dist/src/...; __dirname in compiled code
+# points to dist/src/orchestrator/..., not dist/orchestrator/...
+COPY --from=builder /app/src/orchestrator/workspace/files ./dist/src/orchestrator/workspace/files
+COPY --from=builder /app/src/orchestrator/subagents/briefing/workspace ./dist/src/orchestrator/subagents/briefing/workspace
+COPY --from=builder /app/src/orchestrator/subagents/finance/workspace ./dist/src/orchestrator/subagents/finance/workspace
+COPY --from=builder /app/src/orchestrator/subagents/life/workspace ./dist/src/orchestrator/subagents/life/workspace
 
 ENV NODE_ENV=production
 ENV PORT=8080

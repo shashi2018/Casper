@@ -22,5 +22,6 @@ export async function classifyIntent(inputText: string): Promise<SubagentName> {
   const label = result.text.trim().toLowerCase();
   if (label === 'briefing') return 'briefing';
   if (label === 'finance') return 'finance';
-  return 'life'; // default catch-all
+  // 'life' is the intentional catch-all: any unexpected model output also lands here
+  return 'life';
 }

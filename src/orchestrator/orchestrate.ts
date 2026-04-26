@@ -20,6 +20,7 @@ async function dispatchToSubagent(
     case 'briefing': return runBriefingAgent(request, db);
     case 'finance':  return runFinanceAgent(request, db);
     case 'life':     return runLifeAgent(request, db);
+    default: throw new Error(`Unknown subagent: ${subagent as string}`);
   }
 }
 
