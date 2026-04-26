@@ -3,7 +3,7 @@ import * as path from 'path';
 import { Firestore } from '@google-cloud/firestore';
 import { callLLM } from '../../llm/client';
 import { loadMemorySlice } from '../../../memory/loader';
-import { OrchestratorRequest, OrchestratorResponse } from '../../types';
+import { SubagentRequest, OrchestratorResponse } from '../../types';
 
 const SYSTEM_PROMPT = fs.readFileSync(
   path.join(__dirname, 'workspace', 'SYSTEM.md'),
@@ -11,7 +11,7 @@ const SYSTEM_PROMPT = fs.readFileSync(
 );
 
 export async function runLifeAgent(
-  request: OrchestratorRequest,
+  request: SubagentRequest,
   db?: Firestore
 ): Promise<OrchestratorResponse> {
   const memory = db ? await loadMemorySlice(request.userId, db) : null;

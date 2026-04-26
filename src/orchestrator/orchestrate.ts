@@ -7,14 +7,14 @@ import { runBriefingAgent } from './subagents/briefing/agent';
 import { runFinanceAgent } from './subagents/finance/agent';
 import { runLifeAgent } from './subagents/life/agent';
 import { loadSession, saveSessionTurn, buildTurnsContext } from './sessions/service';
-import { OrchestratorRequest, OrchestratorResponse } from './types';
+import { OrchestratorRequest, OrchestratorResponse, SubagentRequest } from './types';
 import { getLogger } from '../bot/utils/logger';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 async function dispatchToSubagent(
   subagent: SubagentName,
-  request: OrchestratorRequest,
+  request: SubagentRequest,
   db?: Firestore
 ): Promise<OrchestratorResponse> {
   switch (subagent) {
@@ -59,8 +59,8 @@ export async function orchestrate(
 
       // Inject session turns into the request so subagents can see recent context.
       const turnsContext = buildTurnsContext(session);
-      const enrichedRequest: OrchestratorRequest = turnsContext
-        ? { ...request, inputText: request.inputText, _turnsContext: turnsContext }
+      const enrichedRequest: SubagentRequest = turnsContext
+        ? { ...request, _turnsContext: turnsContext }
         : request;
 
       const llmResponse = await dispatchToSubagent(subagent, enrichedRequest, db);

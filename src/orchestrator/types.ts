@@ -5,7 +5,10 @@ export interface OrchestratorRequest {
   inputText: string;
   channel: OrchestratorChannel;
   sessionId?: string;
-  /** Internal: session turns context injected by orchestrate() before subagent dispatch. */
+}
+
+// Used internally by orchestrate() after injecting session turns context before subagent dispatch.
+export interface SubagentRequest extends OrchestratorRequest {
   _turnsContext?: string;
 }
 
