@@ -16,7 +16,7 @@ Currently accessible via:
 
 Phases 1–5 are complete (infrastructure, data layer, Plaid financial integration, Vertex AI ML pipeline, health/travel/news/recommendations). Voice interface shell was added April 2026.
 
-**Currently working through Phase 6:** orchestrator (LLM-backed brain), closed voice loop, and autonomy framework. See `plans/casper-phase-6-roadmap.md`.
+**Currently working through Phase 6:** orchestrator (LLM-backed brain), closed voice loop, and autonomy framework. See `casper-phase-6-roadmap.md`.
 
 ---
 
@@ -24,14 +24,14 @@ Phases 1–5 are complete (infrastructure, data layer, Plaid financial integrati
 
 | If you need... | Read... |
 |---|---|
-| What the project is, full architecture | `plans/casper-complete-reference.md` |
-| Phase 6+ design detail | `plans/casper-phase-6-roadmap.md` |
+| What the project is, full architecture | `casper-complete-reference.md` |
+| Phase 6+ design detail | `casper-phase-6-roadmap.md` |
 | Current task list | `IMPLEMENTATION_PLAN.md` |
-| Security posture and findings | `plans/Casper_Security_Audit_Report.docx` |
-| Last session context | `plans/casper-status-for-architect.md` |
+| Security posture and findings | `Casper_Security_Audit_Report.docx` |
+| Last session context | `casper-status-for-architect.md` |
 | Product features list | `README.md` |
 
-**Always:** check `plans/casper-complete-reference.md` before proposing a new feature or pattern. The scope is defined there, and "out of scope" items are called out explicitly in Section 16.
+**Always:** check `casper-complete-reference.md` before proposing a new feature or pattern. The scope is defined there, and "out of scope" items are called out explicitly in Section 16.
 
 ---
 
@@ -102,7 +102,7 @@ Phases 1–5 are complete (infrastructure, data layer, Plaid financial integrati
 - **Any code that takes action on the outside world goes through `executeIfAllowed`.** This includes: sending messages on behalf of the user, making API calls that change state, writing to external services, scheduling future actions. Read-only stuff (balance checks, news fetches) does not need it.
 - **3 levels: `observe`, `supervised`, `auto`.** Default for any new capability is `supervised + urgency=brief`. Never default to `auto`.
 - **Log every attempted action to `action_log`,** even rejected ones. This is the audit trail.
-- See `plans/casper-phase-6-roadmap.md` Section 6.3 for details.
+- See `casper-phase-6-roadmap.md` Section 6.3 for details.
 
 ### Route handlers
 - **Thin.** Express routes are glue — parse the request, call a service, format the response. All business logic lives in `src/<domain>/` (financial, news, health, etc.).
@@ -200,7 +200,7 @@ Push back (politely) if asked to:
 - Disable tests to "get unblocked"
 - Push directly to `main`
 - Use `any` type to paper over a real type error
-- Add features not listed in `plans/casper-complete-reference.md` Section 16 (or add features explicitly called out as out-of-scope there: smart home, browser automation, image generation, multi-user)
+- Add features not listed in `casper-complete-reference.md` Section 16 (or add features explicitly called out as out-of-scope there: smart home, browser automation, image generation, multi-user)
 - Reintroduce Bigtable, socket.io, or any deprecated stack element
 - Reproduce copyrighted text beyond what fair-use summaries allow
 
@@ -211,7 +211,7 @@ If any of the above come up, stop and discuss. "I'd push back on X because Y. Wa
 ## When unsure
 
 In order of preference:
-1. **Check the plans docs** (`plans/casper-complete-reference.md`, roadmap, implementation plan) — the answer is usually there
+1. **Check the plans docs** (`casper-complete-reference.md`, roadmap, implementation plan) — the answer is usually there
 2. **Check existing code** for patterns — if there's already a way to do X, match it
 3. **Ask the human** — a quick clarifying question beats a wrong implementation
 4. **Don't invent.** If you're about to write a new convention, pattern, or design decision that isn't in the docs, pause and ask first
