@@ -158,6 +158,9 @@ export class WebhookHandler {
 
     const logger = getLogger();
     try {
+      // Fire-and-forget typing indicator; don't await (non-blocking UX enhancement).
+      void this.sendChatAction(chat.id, 'typing').catch(() => { /* non-fatal */ });
+
       const response = await orchestrate(
         {
           userId: user.id.toString(),
@@ -325,6 +328,15 @@ export class WebhookHandler {
         chat_id: chatId,
         message_id: messageId
       })
+    });
+  }
+
+  private async sendChatAction(chatId: number, action: string): Promise<void> {
+    const url = `https://api.telegram.org/bot${this.config.botToken}/sendChatAction`;
+    await fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ chat_id: chatId, action }),
     });
   }
 

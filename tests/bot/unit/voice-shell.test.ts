@@ -48,8 +48,12 @@ jest.mock('../../../src/bot/voice/tts-service', () => ({
 }));
 
 const mockOrchestrate = jest.fn().mockResolvedValue({ text: 'Hello from Casper!' });
+const mockOrchestrateStream = jest.fn().mockImplementation(async function* () {
+  yield 'Hello from Casper!';
+});
 jest.mock('../../../src/orchestrator/orchestrate', () => ({
   orchestrate: (...args: unknown[]) => mockOrchestrate(...args),
+  orchestrateStream: (...args: unknown[]) => mockOrchestrateStream(...args),
 }));
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
@@ -125,6 +129,7 @@ afterAll((done) => {
 beforeEach(() => {
   mockCreateSttStream.mockClear();
   mockOrchestrate.mockClear();
+  mockOrchestrateStream.mockClear();
   mockCreateTtsStream.mockClear();
 });
 
@@ -176,7 +181,7 @@ describe('Voice WebSocket shell', () => {
     ws.close();
   });
 
-  it('on final transcript: calls orchestrate and sends response + speaking status', async () => {
+  it('on final transcript: calls orchestrateStream and sends speaking status', async () => {
     const { ws, messages } = await connect(baseUrl);
     ws.send(Buffer.from([0x00]));
     await nextMessage(messages); // 'listening'
@@ -187,13 +192,11 @@ describe('Voice WebSocket shell', () => {
     const thinking = await nextMessage(messages);
     expect(thinking).toMatchObject({ type: 'status', status: 'thinking' });
 
-    const response = await nextMessage(messages);
-    expect(response).toMatchObject({ type: 'response', text: 'Hello from Casper!' });
-
+    // streaming path sends speaking when first TTS sentence is ready
     const speaking = await nextMessage(messages);
     expect(speaking).toMatchObject({ type: 'status', status: 'speaking' });
 
-    expect(mockOrchestrate).toHaveBeenCalledWith(
+    expect(mockOrchestrateStream).toHaveBeenCalledWith(
       expect.objectContaining({ inputText: 'what is my balance?', channel: 'voice' }),
       undefined
     );

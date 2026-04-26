@@ -6,6 +6,9 @@ import { classifyIntent, SubagentName } from './subagents/router';
 import { runBriefingAgent } from './subagents/briefing/agent';
 import { runFinanceAgent } from './subagents/finance/agent';
 import { runLifeAgent } from './subagents/life/agent';
+import { runBriefingStream } from './subagents/briefing/agent';
+import { runFinanceStream } from './subagents/finance/agent';
+import { runLifeStream } from './subagents/life/agent';
 import { loadSession, saveSessionTurn, buildTurnsContext } from './sessions/service';
 import { OrchestratorRequest, OrchestratorResponse, SubagentRequest } from './types';
 import { getLogger } from '../bot/utils/logger';
@@ -128,4 +131,83 @@ export async function orchestrate(
   });
 
   return llmResponse;
+}
+
+function dispatchToSubagentStream(
+  subagent: SubagentName,
+  request: SubagentRequest,
+  db?: Firestore
+): AsyncIterable<string> {
+  switch (subagent) {
+    case 'briefing': return runBriefingStream(request, db);
+    case 'finance':  return runFinanceStream(request, db);
+    case 'life':     return runLifeStream(request, db);
+    default: throw new Error(`Unknown subagent: ${subagent as string}`);
+  }
+}
+
+export async function* orchestrateStream(
+  request: OrchestratorRequest,
+  db?: Firestore
+): AsyncIterable<string> {
+  const logger = getLogger();
+
+  const [session, subagent] = await Promise.all([
+    db ? loadSession(request.userId, db) : Promise.resolve(null),
+    classifyIntent(request.inputText),
+  ]);
+
+  const turnsContext = buildTurnsContext(session);
+  const enrichedRequest: SubagentRequest = turnsContext
+    ? { ...request, _turnsContext: turnsContext }
+    : request;
+  const sessionId = session?.sessionId ?? null;
+
+  let fullText = '';
+  for await (const chunk of dispatchToSubagentStream(subagent, enrichedRequest, db)) {
+    fullText += chunk;
+    yield chunk;
+  }
+
+  if (db && fullText) {
+    const chatId = request.sessionId ?? request.userId;
+
+    void saveSessionTurn(
+      request.userId,
+      { userMessage: request.inputText, assistantResponse: fullText, surface: request.channel },
+      db
+    ).catch((err: Error) =>
+      logger.warn('Session save failed silently (stream)', { error: err.message })
+    );
+
+    void extractAndStoreMemory(
+      request.userId,
+      chatId,
+      { userMessage: request.inputText, assistantResponse: fullText },
+      db
+    ).catch((err: Error) =>
+      logger.warn('Memory extraction failed silently (stream)', { error: err.message })
+    );
+
+    void logAction(
+      {
+        user_id: request.userId,
+        domain: 'orchestrator',
+        action_type: 'turn',
+        description: `Stream turn handled by ${subagent} subagent`,
+        status: 'executed',
+        autonomy_level: 'observe',
+        urgency: 'brief',
+        subagent,
+        interface: request.channel !== 'telegram' ? request.channel : undefined,
+        payload: {
+          ...(sessionId ? { session_id: sessionId } : {}),
+          stream: true,
+        },
+      },
+      db
+    ).catch((err: Error) =>
+      logger.warn('Turn log write failed silently (stream)', { error: err.message })
+    );
+  }
 }

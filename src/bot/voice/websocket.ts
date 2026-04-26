@@ -7,7 +7,7 @@ import { Firestore } from '@google-cloud/firestore';
 import { logInfo, logError } from '../utils/logger';
 import { createSttStream, SttStream, TranscriptEvent } from './stt-service';
 import { createTtsStream } from './tts-service';
-import { orchestrate } from '../../orchestrator/orchestrate';
+import { orchestrate, orchestrateStream } from '../../orchestrator/orchestrate';
 import { loadSecret } from '../../utils/secrets/load-secret';
 import { logAction } from '../../autonomy/logAction';
 
@@ -69,10 +69,57 @@ function bindSttEvents(
 
     send(socket, { type: 'status', status: 'thinking' });
 
-    orchestrate({ userId: uid, inputText: event.text, channel: 'voice' }, db)
-      .then((response) => {
-        send(socket, { type: 'response', text: response.text });
-        send(socket, { type: 'status', status: 'speaking' });
+    (async () => {
+      try {
+        let sentenceBuffer = '';
+        let firstChunkSent = false;
+
+        for await (const chunk of orchestrateStream(
+          { userId: uid, inputText: event.text, channel: 'voice' },
+          db
+        )) {
+          sentenceBuffer += chunk;
+
+          // Flush complete sentences to TTS as they arrive.
+          const sentenceEnd = sentenceBuffer.search(/[.!?][\s\n]|[.!?]$/);
+          if (sentenceEnd !== -1) {
+            const sentence = sentenceBuffer.slice(0, sentenceEnd + 1).trim();
+            sentenceBuffer = sentenceBuffer.slice(sentenceEnd + 1);
+
+            if (sentence) {
+              if (!firstChunkSent) {
+                send(socket, { type: 'status', status: 'speaking' });
+                firstChunkSent = true;
+              }
+              const tts = createTtsStream(sentence);
+              tts.on('data', (ttsChunk: { mimeType: string; data: Buffer }) => {
+                if (socket.readyState === WebSocket.OPEN) {
+                  socket.send(ttsChunk.data);
+                }
+              });
+              tts.on('error', (err: Error) => {
+                logError('TTS chunk failed', err);
+              });
+            }
+          }
+        }
+
+        // Flush any remaining text after the stream ends.
+        const remainder = sentenceBuffer.trim();
+        if (remainder) {
+          if (!firstChunkSent) {
+            send(socket, { type: 'status', status: 'speaking' });
+          }
+          const tts = createTtsStream(remainder);
+          tts.on('data', (ttsChunk: { mimeType: string; data: Buffer }) => {
+            if (socket.readyState === WebSocket.OPEN) {
+              socket.send(ttsChunk.data);
+            }
+          });
+          tts.on('error', (err: Error) => {
+            logError('TTS remainder failed', err);
+          });
+        }
 
         if (isPiDevice && db) {
           logAction({
@@ -86,25 +133,14 @@ function bindSttEvents(
             interface: 'pi',
           }, db).catch(() => { /* non-fatal */ });
         }
-
-        const tts = createTtsStream(response.text);
-        tts.on('data', (chunk: { mimeType: string; data: Buffer }) => {
-          if (socket.readyState === WebSocket.OPEN) {
-            socket.send(chunk.data);
-          }
-        });
-        tts.on('error', (err: Error) => {
-          logError('TTS failed, sending text-only response', err);
-        });
-      })
-      .catch((err: Error) => {
-        logError('Orchestrator failed during voice turn', err);
+      } catch (err: unknown) {
+        logError('Orchestrator stream failed during voice turn', err instanceof Error ? err : new Error(String(err)));
         send(socket, { type: 'error', message: 'Something went wrong. Please try again.' });
         send(socket, { type: 'status', status: 'idle' });
-      })
-      .finally(() => {
+      } finally {
         session.processingTurn = false;
-      });
+      }
+    })();
   });
 
   stt.on('error', (err: Error) => {

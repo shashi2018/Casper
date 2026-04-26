@@ -340,6 +340,35 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
   }
 }
 
+export async function* callLLMStream(options: LlmCallOptions): AsyncIterable<string> {
+  // Tool loop cannot be streamed mid-loop; fall back to buffered path and yield the full text.
+  if (options.tools?.length && options.toolExecutor) {
+    const result = await callLLM(options);
+    yield result.text;
+    return;
+  }
+
+  const client = await getClient();
+  const model = options.model ?? pickModel(options.taskType ?? 'default');
+  const systemBlocks = buildSystemBlocks(options);
+
+  const stream = client.messages.stream({
+    model,
+    max_tokens: 4096,
+    system: systemBlocks,
+    messages: [{ role: 'user', content: options.userMessage }],
+  });
+
+  for await (const event of stream) {
+    if (
+      event.type === 'content_block_delta' &&
+      event.delta.type === 'text_delta'
+    ) {
+      yield event.delta.text;
+    }
+  }
+}
+
 export async function callLLM(options: LlmCallOptions): Promise<LlmResponse> {
   const logger = getLogger();
   const model = options.model ?? pickModel(options.taskType ?? 'default');
