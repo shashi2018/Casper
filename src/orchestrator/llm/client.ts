@@ -195,6 +195,29 @@ async function executeToolUseBlocks(
   );
 }
 
+async function forceFinalResponse(
+  client: Anthropic,
+  model: string,
+  systemBlocks: CacheableBlock[],
+  messages: Anthropic.Messages.MessageParam[],
+  usage: LlmUsage
+): Promise<string> {
+  const logger = getLogger();
+  logger.warn('Tool loop reached max depth, forcing text response', { maxDepth: MAX_TOOL_DEPTH });
+  const response = await client.messages.create({
+    model,
+    max_tokens: 4096,
+    system: systemBlocks,
+    messages,
+  });
+  accumulateUsage(usage, response.usage as AnthropicUsageWithCache);
+  const text = response.content
+    .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
+    .map(b => b.text)
+    .join('');
+  return text || '[Max tool depth reached — partial response]';
+}
+
 async function runToolLoop(
   client: Anthropic,
   model: string,
@@ -240,22 +263,7 @@ async function runToolLoop(
     messages.push({ role: 'user', content: toolResults });
   }
 
-  logger.warn('Tool loop reached max depth, forcing text response', { maxDepth: MAX_TOOL_DEPTH });
-  const finalResponse = await client.messages.create({
-    model,
-    max_tokens: 4096,
-    system: systemBlocks,
-    messages,
-  });
-
-  accumulateUsage(usage, finalResponse.usage as AnthropicUsageWithCache);
-
-  const finalText = finalResponse.content
-    .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
-    .map(b => b.text)
-    .join('');
-
-  return finalText || '[Max tool depth reached — partial response]';
+  return forceFinalResponse(client, model, systemBlocks, messages, usage);
 }
 
 async function callViaAnthropic(options: LlmCallOptions, model: string): Promise<LlmResponse> {
