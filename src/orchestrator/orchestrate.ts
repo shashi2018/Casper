@@ -6,6 +6,7 @@ import { classifyIntent, SubagentName } from './subagents/router';
 import { runBriefingAgent } from './subagents/briefing/agent';
 import { runFinanceAgent } from './subagents/finance/agent';
 import { runLifeAgent } from './subagents/life/agent';
+import { loadSession, saveSessionTurn, buildTurnsContext } from './sessions/service';
 import { OrchestratorRequest, OrchestratorResponse } from './types';
 import { getLogger } from '../bot/utils/logger';
 
@@ -46,19 +47,37 @@ export async function orchestrate(
     setTimeout(() => reject(new Error('TIMEOUT')), timeoutMs)
   );
 
-  const { llmResponse, subagent } = await Promise.race([
+  const { llmResponse, subagent, sessionId } = await Promise.race([
     (async () => {
-      // Classify intent with Haiku, then dispatch to the appropriate subagent.
-      // Classification and dispatch are sequential (dispatch needs the label).
-      const subagent = await classifyIntent(request.inputText);
+      // Load session + classify intent in parallel (independent operations).
+      const [session, subagent] = await Promise.all([
+        db ? loadSession(request.userId, db) : Promise.resolve(null),
+        classifyIntent(request.inputText),
+      ]);
 
       logger.info('Intent classified', { requestId, userIdHash, subagent });
 
-      const llmResponse = await dispatchToSubagent(subagent, request, db);
+      // Inject session turns into the request so subagents can see recent context.
+      const turnsContext = buildTurnsContext(session);
+      const enrichedRequest: OrchestratorRequest = turnsContext
+        ? { ...request, inputText: request.inputText, _turnsContext: turnsContext }
+        : request;
 
-      // Fire-and-forget: extract memory from this turn. Never blocks the response.
+      const llmResponse = await dispatchToSubagent(subagent, enrichedRequest, db);
+      const sessionId = session?.sessionId ?? null;
+
+      // Fire-and-forget: save session turn, extract memory, log action.
       if (db) {
         const chatId = request.sessionId ?? request.userId;
+
+        void saveSessionTurn(
+          request.userId,
+          { userMessage: request.inputText, assistantResponse: llmResponse.text, surface: request.channel },
+          db
+        ).catch((err: Error) =>
+          logger.warn('Session save failed silently', { error: err.message })
+        );
+
         void extractAndStoreMemory(
           request.userId,
           chatId,
@@ -68,7 +87,6 @@ export async function orchestrate(
           logger.warn('Memory extraction failed silently', { error: err.message })
         );
 
-        // Log turn to action_log for subagent analytics — non-fatal, fire-and-forget.
         void logAction(
           {
             user_id: request.userId,
@@ -80,6 +98,7 @@ export async function orchestrate(
             urgency: 'brief',
             subagent,
             interface: request.channel !== 'telegram' ? request.channel : undefined,
+            payload: sessionId ? { session_id: sessionId } : undefined,
           },
           db
         ).catch((err: Error) =>
@@ -87,7 +106,7 @@ export async function orchestrate(
         );
       }
 
-      return { llmResponse, subagent };
+      return { llmResponse, subagent, sessionId };
     })(),
     timeout,
   ]);

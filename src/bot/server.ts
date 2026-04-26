@@ -19,6 +19,7 @@ import { createJobsRouter } from '../jobs/router';
 import { createShortcutRouter } from '../api/routes/shortcut';
 import { createAlexaRouter } from '../api/routes/alexa';
 import { createDeviceRouter } from '../api/routes/device';
+import { createHandoffRouter } from '../api/routes/handoff';
 import helmet from 'helmet';
 import { Firestore } from '@google-cloud/firestore';
 import { WebhookHandler } from './webhook/handler';
@@ -455,6 +456,9 @@ export async function createServer(
 
   // Orchestrator route — JWT-gated, 30s timeout
   app.use('/orchestrator', createOrchestratorRouter(db));
+
+  // Multi-device handoff state — JWT-gated
+  if (db) app.use('/handoff', createHandoffRouter(db));
 
   // Scheduled job endpoints — Cloud Scheduler auth
   if (db) app.use('/jobs', createJobsRouter(db));

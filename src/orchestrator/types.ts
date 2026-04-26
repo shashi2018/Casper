@@ -5,6 +5,8 @@ export interface OrchestratorRequest {
   inputText: string;
   channel: OrchestratorChannel;
   sessionId?: string;
+  /** Internal: session turns context injected by orchestrate() before subagent dispatch. */
+  _turnsContext?: string;
 }
 
 // Placeholder — filled in during Phase 6.3 (autonomy framework)
