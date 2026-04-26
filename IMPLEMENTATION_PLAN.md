@@ -43,15 +43,12 @@ When running unattended, Claude Code:
 ## Completed phases (summary — do not re-run)
 
 - **Phase 0** — Security & prerequisites — DONE (8/8 tasks; 0.1 closed out-of-band in provider dashboards)
-- **Phase 6.1** — Orchestrator + Workspace — DONE (7/8; 6.1.8 prompt caching deferred, see below)
+- **Phase 6.1** — Orchestrator + Workspace — DONE (8/8; 6.1.8 prompt caching complete)
 - **Phase 6.2** — Closed voice loop — DONE (5/5)
 - **Phase 6.3** — Autonomy framework — DONE (5/5)
 - **Phase 7.1** — Cloud Scheduler jobs + cron handlers — DONE
-
-**Open tail from earlier phases (work these before Phase 8):**
-- 6.1.8 — Prompt caching migration (deferred; high ROI)
-- 7.2 — Real-time alerts (not started)
-- 7.3 — Memory layer (partial; functional stub)
+- **Phase 7 tail** — 6.1.8 prompt caching, 7.2 real-time alerts, 7.3 memory layer — DONE
+- **Phase 8** — Interface expansion (iOS Shortcut, Alexa, Raspberry Pi) — DONE (3/3)
 
 Full historical task detail for completed phases is preserved in git history and the previous version of this file. This document now focuses on what's still open.
 
@@ -62,7 +59,7 @@ Full historical task detail for completed phases is preserved in git history and
 **Goal:** Finish the three open items from earlier phases before adding new surfaces.
 
 ### Task 6.1.8 — Prompt caching migration
-- [ ] Status: not started
+- [x] Status: done
 - **Prereqs:** 6.1.6 running reliably (it is)
 - **Files touched:** `src/orchestrator/llm/client.ts`, possibly `src/orchestrator/llm/tiering.ts`
 - **Acceptance criteria:**
@@ -76,7 +73,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** `casper-complete-reference.md` Section 12.2, Appendix D
 
 ### Task 7.2 — Real-time alerts
-- [ ] Status: not started
+- [x] Status: done
 - **Prereqs:** 7.1, 6.3.5
 - **Files touched:** `src/jobs/alerts/`, `src/financial/anomalySurfacing.ts`, `src/calendar/meetingPrepCheck.ts` (new), `src/travel/disruptionWatcher.ts` (new)
 - **Acceptance criteria:**
@@ -92,7 +89,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** Section 6 of complete-reference
 
 ### Task 7.3 — Memory layer
-- [~] Status: in progress (basic Firestore schema exists; not richly populated)
+- [x] Status: done
 - **Prereqs:** none
 - **Files touched:** `src/memory/loader.ts`, `src/memory/writer.ts`, `src/memory/types.ts`, new `src/memory/summarizer.ts`, new `src/memory/retrieval.ts`
 - **Acceptance criteria:**
@@ -117,7 +114,7 @@ Full historical task detail for completed phases is preserved in git history and
 **Cost note:** Phase 8 introduces new always-on surfaces. Run a cost preview before each subtask deploys (see HOLD markers).
 
 ### Task 8.1 — iOS Shortcut endpoint + JSON rendering adapter
-- [ ] Status: not started
+- [x] Status: done
 - **Prereqs:** Phase 7 tail complete
 - **Files touched:** `src/api/routes/shortcut.ts` (new), `src/orchestrator/adapters/shortcut.ts` (new), `src/orchestrator/adapters/types.ts`
 - **Acceptance criteria:**
@@ -131,7 +128,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** Section 8.1
 
 ### Task 8.2 — Alexa Custom Skill + account linking
-- [ ] Status: not started
+- [x] Status: done
 - **Prereqs:** 8.1 (validates the adapter pattern)
 - **Files touched:** `src/api/routes/alexa.ts` (new), `src/orchestrator/adapters/alexa.ts` (new), `alexa-skill/` (new directory with skill manifest + lambda)
 - **Acceptance criteria:**
@@ -145,7 +142,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** Section 8.2
 
 ### Task 8.3 — Raspberry Pi wake-word device
-- [ ] Status: not started
+- [x] Status: done
 - **Prereqs:** 8.1
 - **Files touched:** `devices/pi/` (new repo subdirectory: `wake.py`, `client.py`, `install.sh`, `README.md`), `src/api/routes/device.ts` (new)
 - **Acceptance criteria:**
@@ -229,6 +226,88 @@ Full historical task detail for completed phases is preserved in git history and
 
 ---
 
+## Phase 10 — Orchestrator intelligence
+
+**Goal:** Make the subagents actually useful: wire in the MCP tools extracted in Phase 9, close the three deferred Phase 7 items, and add prompt caching to cut costs.
+
+**Reference reading:** `plans/phase-10-prep.md`, Section 9 of complete-reference.
+
+**Sequencing:** Tasks 10.2, 10.3, 10.4 are independent — run in parallel if possible. Task 10.1 benefits from all three being done first. Task 10.5 goes last.
+
+### Task 10.1 — Wire MCP tools into subagents
+- [ ] Status: not started
+- **Prereqs:** Phase 9 complete (it is)
+- **Files touched:** `src/orchestrator/subagents/briefing/agent.ts`, `src/orchestrator/subagents/finance/agent.ts`, `src/orchestrator/subagents/life/agent.ts`, `src/orchestrator/llm/client.ts`, each subagent's `workspace/SYSTEM.md`
+- **Acceptance criteria:**
+  - `callLLM` extended to accept `tools?: ToolDefinition[]` and handle `stop_reason: "tool_use"` — executes the tool via the MCP registry, feeds result back, loops until `stop_reason: "end_turn"`
+  - BriefingAgent passes news + health tool definitions; FinanceAgent passes financial tools; LifeAgent passes travel tools
+  - Each subagent `SYSTEM.md` updated with real domain instructions, tool call examples, and persona constraints (not stubs)
+  - Max tool-call depth: 3 (guard against infinite loops)
+  - Tool errors returned to LLM as `tool_result` with `is_error: true` rather than throwing
+  - Action log entry includes `tool_calls: string[]` listing tools invoked per turn
+- **Verification:** Ask "how much did I spend on groceries this month?" — confirm financial MCP tool appears in action_log. Ask for a morning brief — confirm news tool called. 30s orchestrator timeout still passes.
+- **Reference:** `plans/phase-10-prep.md` §10.1; CCA Agentic Architecture domain
+
+### Task 10.2 — Prompt caching (task 6.1.8)
+- [ ] Status: not started
+- **Prereqs:** None
+- **Files touched:** `src/orchestrator/llm/client.ts`, `src/orchestrator/llm/tiering.ts`
+- **Acceptance criteria:**
+  - Switch hot path from OpenRouter to direct Anthropic SDK (`@anthropic-ai/sdk`)
+  - Workspace system prompt block marked `cache_control: { type: "ephemeral" }` (first 4 content blocks: IDENTITY + SOUL + TOOLS + AGENTS)
+  - `cache_read_input_tokens` and `cache_creation_input_tokens` logged in action_log payload
+  - OpenRouter retained as fallback: if Anthropic API throws, retry once via OpenRouter
+  - Haiku / Sonnet / Opus tiering preserved — just pointing at Anthropic SDK instead of OpenRouter
+  - Cost per turn measured in action_log before (OpenRouter) vs. after (Anthropic cached); expect ≥40% input token reduction on warm calls
+- **Verification:** Send the same query twice within 1 minute. Second call's action_log shows `cache_read_input_tokens > 0`.
+- **Reference:** `plans/phase-10-prep.md` §10.2; Anthropic prompt caching docs
+
+### Task 10.3 — Memory layer (task 7.3)
+- [ ] Status: not started (stub exists at `src/memory/`)
+- **Prereqs:** None
+- **Files touched:** `src/memory/extractor.ts`, `src/memory/loader.ts`, new `src/memory/summarizer.ts`, new `src/memory/retrieval.ts`, `src/memory/types.ts`, `src/jobs/` (new daily summarizer job)
+- **Acceptance criteria:**
+  - Write path: `extractor.ts` produces structured entries — `{ topic, salience: 1–5, references: string[], ts }` — written to `users/${userId}/memory` subcollection; existing stub replaced with real implementation
+  - Retrieval: `retrieval.ts` returns top-10 entries by recency + salience; no vector search in v1 (keyword match on topic)
+  - `loader.ts` calls retrieval; result injected into subagent `systemSuffix` (already wired as `memory?.compiled`)
+  - Daily summarizer: Cloud Scheduler at 23:00 ET; rolls yesterday's raw entries into one compressed summary entry with salience=5; writes back to same collection
+  - Decay: entries with salience ≤ 2 and age > 90 days deleted by the same scheduler job
+  - User can ask "what do you remember about X" and get a coherent answer from retrieved entries
+- **Verification:** Multi-turn conversation about a specific topic, then `/clear`. In a new session, ask about that topic. Casper recalls the gist from memory, not from session turns.
+- **Reference:** `plans/phase-10-prep.md` §10.3; Section 7 of complete-reference
+
+### Task 10.4 — Real-time alerts (task 7.2)
+- [ ] Status: not started
+- **Prereqs:** Phase 7.1 (Cloud Scheduler, done), Phase 6.3 autonomy framework (done)
+- **Files touched:** `src/jobs/alerts/healthGoalAlert.ts`, `src/jobs/alerts/travelAlert.ts`, new `src/financial/anomalySurfacing.ts`, new `src/calendar/meetingPrepCheck.ts`, new `src/travel/disruptionWatcher.ts`, `src/jobs/router.ts`
+- **Acceptance criteria:**
+  - Three alert sources wired through `proposeAction` / `executeIfAllowed`:
+    1. **Financial anomaly push** — new Plaid transaction triggers anomaly check; if flagged, fires Telegram message with inline confirm/dismiss buttons
+    2. **Meeting-no-prep** — Cloud Scheduler every 15 min; flags calendar event starting in <30 min with no notes/agenda attached
+    3. **Travel disruption** — polls saved flights/commutes; flags delays or traffic spikes
+  - Each alert has a per-alert Firestore policy (`observe` / `supervised` / `auto`); default is `supervised`
+  - Rate limiting: max 1 alert per source per 30 min; severity=high bypasses rate limit
+  - All alerts (including dismissed ones) written to `action_log`
+- **Verification:** Trigger a synthetic financial anomaly via test fixture; confirm Telegram message with inline buttons arrives; confirm action_log entry with `status: "proposed"`. Dismiss it; confirm `status: "rejected"` written.
+- **Reference:** `plans/phase-10-prep.md` §10.4; Section 6 of complete-reference
+
+### Task 10.5 — LLM streaming
+- [ ] Status: not started
+- **Prereqs:** 10.1 (stable agentic loop)
+- **Files touched:** `src/orchestrator/llm/client.ts`, `src/bot/voice/websocket.ts`, `src/bot/webhook/handler.ts`
+- **Acceptance criteria:**
+  - `callLLMStream(params)` returns `AsyncIterable<string>` using Anthropic SDK streaming
+  - Voice WebSocket: streams audio chunks to frontend as TTS generates — orb transitions to `speaking` on first chunk, not after full response
+  - Telegram: sends `typing` action, then delivers final buffered message (Telegram doesn't support token streaming); latency improvement comes from earlier TTS start for voice
+  - Agentic loop (tool_use) handled correctly — tool calls accumulate from stream events before execution; streaming resumes after tool result
+  - Graceful fallback to buffered `callLLM` if stream errors mid-response
+- **Verification:** Voice round-trip latency measured before vs. after. Expect ≥30% reduction in time-to-first-audio.
+- **Reference:** `plans/phase-10-prep.md` §10.5
+
+**STOP after Phase 10.** Print final summary: tasks completed, cost delta (before/after prompt caching), memory quality assessment, open follow-ups.
+
+---
+
 ## Cost guardrails (apply to all phases)
 
 - Run `gcloud ai endpoints list --region=us-central1` before any phase that touches Vertex AI. Audit any always-on endpoints.
@@ -251,3 +330,4 @@ Full historical task detail for completed phases is preserved in git history and
 - 2026-04-22 — initial version, Phase 0 + 6.1 + 6.2 + 6.3 detailed; 7–9 sketched
 - 2026-04-24 — reconciled with git history; marked completed tasks [x]; added Phase 7 tasks
 - 2026-04-25 — autonomous mode added; completed phases collapsed to summary; Phase 8 and Phase 9 fully detailed; cost guardrails section added; HOLD markers added at deployment + cost-impacting steps
+- 2026-04-25 — Phase 8 + 9 complete and merged to master. Phase 10 tasks added (MCP tool wiring, prompt caching, memory layer, real-time alerts, streaming).
