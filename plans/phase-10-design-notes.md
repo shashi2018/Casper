@@ -1,6 +1,6 @@
-# Phase 10 — Prep Notes
+# Phase 10 — Design Notes (archived)
 
-*Written 2026-04-25 after Phase 9 completion. Not a full implementation plan — use this to draft the next IMPLEMENTATION_PLAN.md block.*
+*Originally written 2026-04-25 as `phase-10-prep.md`. The five workstreams sketched here (10.1 MCP tool wiring, 10.2 prompt caching, 10.3 memory layer, 10.4 real-time alerts, 10.5 streaming) shipped in commit `af080ee`. The canonical task list is `IMPLEMENTATION_PLAN.md` Phase 10 — this file is kept as historical design context only.*
 
 ---
 
