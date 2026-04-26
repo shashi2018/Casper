@@ -16,15 +16,45 @@
 Reordered by actual priority (not the order the follow-ups were originally listed in). Status updated 2026-04-26.
 
 ### Task 9.5 — Provision DEVICE_SHARED_SECRET in Secret Manager
-- [~] Status: in progress on `chore/phase-10-reconcile`
-- **Why first:** This is a Phase 0-style security prereq, not a Phase 11 follow-up. No Pi can pair without it, and we don't want it discovered as a blocker mid-Pi-deploy.
-- **Files touched:** `terraform/modules/secrets/main.tf`, possibly `src/utils/secrets/`
-- **Acceptance criteria:**
-  - `DEVICE_SHARED_SECRET` provisioned in Secret Manager (32+ random bytes, base64)
-  - Loaded via existing `loadSecret()` helper in `src/api/routes/device.ts`
-  - HMAC TOTP code path verified end-to-end with a synthetic test
-  - Terraform applied
-- **Verification:** Unit test: HMAC over a fixed window with a known secret produces expected output. Integration test: device-pairing endpoint accepts a valid TOTP and rejects an expired one.
+- [!] Status: blocked — re-scoped 2026-04-26 after finding the original spec was based on an abandoned architecture. Provisioning intentionally deferred to a follow-up branch with human-in-the-loop for `terraform apply`.
+
+**Re-scoping note (2026-04-26).** This task originally specified `DEVICE_SHARED_SECRET` for an HMAC-TOTP pairing scheme. The actual shipped Pi-pairing flow (per `src/api/routes/device.ts` and `src/bot/voice/websocket.ts`) is a different design: Firestore-stored 6-digit pairing code, exchanged for an HS256 JWT. The shipped flow uses two secrets, not one, and **neither is provisioned**:
+
+| Code path | Env var read | Expected Secret Manager id | Currently in `casper-2369` Secret Manager? | Currently bound on Cloud Run `casper-bot`? |
+|---|---|---|---|---|
+| `/api/device/generate-code` (X-Casper-Secret gate) | `CASPER_SHORTCUT_SECRET` | `casper-shortcut-secret` | **No** | **No** |
+| `/api/device/pair` (HS256 JWT signing) | `CASPER_DEVICE_JWT_SECRET` | `casper-device-jwt-secret` | **No** | **No** |
+| `/voice` WebSocket (`verifyDeviceToken`) | `CASPER_DEVICE_JWT_SECRET` | `casper-device-jwt-secret` | **No** | **No** |
+
+**Empirical state (verified 2026-04-26 against project `casper-2369` via `gcloud secrets list` and `gcloud run services describe casper-bot --region=us-central1`):**
+- `gcloud secrets list` returns 15 entries; the only JWT-related one is `casper-jwt-secret` (a separate, general-purpose secret used as `JWT_SECRET` env-var on Cloud Run). It is **not** the device JWT signing key — sharing it would muddy the security boundary.
+- Cloud Run env shows `JWT_SECRET → casper-jwt-secret` and nothing else matching `device|shortcut|shared`.
+- Result: **Pi pairing is shipped-but-broken in production today.** `loadSecret('CASPER_DEVICE_JWT_SECRET')` falls through to Secret Manager, which 5xxs because the secret does not exist. `verifyDeviceToken` on the `/voice` WS rejects every Pi connection. The Phase 8.3 acceptance criterion ("flash SD card, boot Pi, say wake word, get response") is not currently achievable against the deployed service.
+
+**Updated acceptance criteria (replaces the HMAC-TOTP version above):**
+- `casper-shortcut-secret` provisioned in Secret Manager (32 random hex bytes, generated via `openssl rand -hex 32`).
+- `casper-device-jwt-secret` provisioned in Secret Manager (same generation).
+- Both secrets bound as Cloud Run env vars on `casper-bot` (and any future MCP servers that need them — currently none): `CASPER_SHORTCUT_SECRET → casper-shortcut-secret`, `CASPER_DEVICE_JWT_SECRET → casper-device-jwt-secret`.
+- Both managed in Terraform under `terraform/secrets.tf` matching the existing `casper-<purpose>` convention. Use `terraform import` for the gcloud-created resources before the next `terraform apply`, or apply will conflict.
+- `casper-bot` service redeployed (`gcloud run deploy casper-bot ...`) so the new env-var bindings take effect.
+
+**Verification (post-provision):**
+- `curl -X POST .../api/device/generate-code -H "X-Casper-Secret: <shortcut-secret>" -d '{"userId":"<uid>"}'` returns `{code, expiresAt}`.
+- `curl -X POST .../api/device/pair -d '{"deviceId":"<id>","code":"<code>"}'` returns `{token, endpoint}`.
+- WebSocket connection to `/voice?auth_token=<token>` succeeds (HTTP 101) instead of HTTP 401.
+
+**Why this branch defers provisioning:**
+Creating production secrets and triggering a Terraform apply both fall under the `chore/phase-10-reconcile` ASK BEFORE rules ("rotating or overwriting any existing secret", "terraform apply"). Path 2 was chosen on this branch — document the gap, defer the provisioning work to a follow-up branch where the operator can supervise the apply. **Owner: Shashi.**
+
+**Owner action when picking this up:** see the "Operator next steps" section at the bottom of `plans/phase-10-verification-2026-04-26.md` style — for this task, the steps are roughly:
+1. `gcloud secrets create casper-shortcut-secret --replication-policy=automatic --project=casper-2369`
+2. `openssl rand -hex 32 | gcloud secrets versions add casper-shortcut-secret --data-file=- --project=casper-2369`
+3. Same two commands for `casper-device-jwt-secret`.
+4. Add `resource "google_secret_manager_secret" ...` blocks to `terraform/secrets.tf`; `terraform import` each one against the gcloud-created resource.
+5. Add env-var bindings to `terraform/cloudrun.tf` (alongside existing `bot_token_secret_name`, etc.).
+6. `terraform plan`, sanity-check the diff is *only* the two new env-var bindings (no secret recreation), then `terraform apply`.
+7. `gcloud run deploy casper-bot --source . --region=us-central1 --project=casper-2369` to pick up the new bindings.
+8. Run the three verification curls above. Tick this box.
 
 ### Task 9.6 — Write real SYSTEM.md content for each subagent
 - [x] Status: done — landed alongside IMPLEMENTATION_PLAN.md Phase 10.1 in `af080ee`
