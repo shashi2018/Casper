@@ -21,7 +21,7 @@ export async function summarizeMemory(userId: string, db: Firestore): Promise<vo
 async function rollYesterdayEntries(
   userId: string,
   db: Firestore,
-  logger: ReturnType<typeof import('../bot/utils/logger').getLogger>
+  logger: ReturnType<typeof getLogger>
 ): Promise<void> {
   const now = new Date();
   const yesterdayStart = new Date(now);
@@ -75,7 +75,7 @@ async function rollYesterdayEntries(
 async function pruneStaleEntries(
   userId: string,
   db: Firestore,
-  logger: ReturnType<typeof import('../bot/utils/logger').getLogger>
+  logger: ReturnType<typeof getLogger>
 ): Promise<void> {
   const cutoff = new Date(Date.now() - PRUNE_AGE_DAYS * 24 * 60 * 60 * 1000);
   const cutoffTs = Timestamp.fromDate(cutoff);
@@ -99,6 +99,3 @@ async function pruneStaleEntries(
   });
 }
 
-export async function runMemorySummary(userId: string, db: Firestore): Promise<void> {
-  return summarizeMemory(userId, db);
-}

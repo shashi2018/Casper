@@ -219,6 +219,39 @@ describe('loadMemorySlice', () => {
   });
 });
 
+describe('summarizeMemory — roll-up', () => {
+  it('rolls yesterday entries into a salience-5 daily summary', async () => {
+    const yesterday = new Date();
+    yesterday.setDate(yesterday.getDate() - 1);
+    yesterday.setHours(12, 0, 0, 0);
+
+    const entry1 = makeEntry({ topic: 'goal', salience: 3, ts: Timestamp.fromDate(yesterday), references: ['run a marathon'] });
+    const entry2 = makeEntry({ topic: 'pref', salience: 2, ts: Timestamp.fromDate(yesterday), references: ['no coffee'] });
+
+    const db = makeDb([entry1, entry2]) as unknown as import('@google-cloud/firestore').Firestore;
+    const typed = db as unknown as ReturnType<typeof makeDb>;
+
+    await summarizeMemory('user-test', db);
+
+    expect(typed._batchedSets).toHaveLength(1);
+    const summary = typed._batchedSets[0]!;
+    expect(summary.salience).toBe(5);
+    expect(summary.topic).toMatch(/^Daily summary \d{4}-\d{2}-\d{2}$/);
+    expect(summary.references).toContain('run a marathon');
+    expect(summary.references).toContain('no coffee');
+    // originals queued for deletion
+    expect(typed._batchedDeletes).toContain(entry1.entry_id);
+    expect(typed._batchedDeletes).toContain(entry2.entry_id);
+  });
+
+  it('skips roll-up when no entries exist for yesterday', async () => {
+    const db = makeDb([]) as unknown as import('@google-cloud/firestore').Firestore;
+    const typed = db as unknown as ReturnType<typeof makeDb>;
+    await summarizeMemory('user-test', db);
+    expect(typed._batchedSets).toHaveLength(0);
+  });
+});
+
 describe('summarizeMemory — prune logic', () => {
   it('prunes entries with salience <= 2 older than 90 days', async () => {
     const oldLow = makeEntry({ topic: 'stale-low', salience: 2, ts: makeTimestamp(100) });

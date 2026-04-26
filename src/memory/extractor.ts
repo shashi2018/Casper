@@ -61,7 +61,7 @@ export async function extractAndStoreMemory(
   }
 
   const now = Timestamp.now();
-  const writes: Promise<void>[] = [];
+  const writes: Promise<unknown>[] = [];
 
   for (const proposal of proposals) {
     if (!proposal || typeof proposal !== 'object') continue;
@@ -86,9 +86,7 @@ export async function extractAndStoreMemory(
       ts: now,
     };
 
-    writes.push(
-      db.doc(`users/${userId}/memory/${entry_id}`).set(entry).then(() => undefined)
-    );
+    writes.push(db.doc(`users/${userId}/memory/${entry_id}`).set(entry));
   }
 
   await Promise.all(writes);
