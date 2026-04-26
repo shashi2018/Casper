@@ -27,5 +27,5 @@ export async function runLifeAgent(
     cacheSystemPrompt: true,
   });
 
-  return { text: result.text };
+  return { text: result.text, usage: result.usage };
 }

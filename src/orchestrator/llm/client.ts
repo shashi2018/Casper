@@ -9,7 +9,6 @@ export interface LlmCallOptions {
   taskType?: TaskType;
   /** Override model selection entirely */
   model?: string;
-  tools?: unknown[];
   /**
    * When true (default), mark systemPrompt with cache_control: ephemeral.
    * If systemSuffix is also provided, only systemPrompt is cached.
@@ -171,6 +170,7 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
         .map(b => b.text)
         .join('');
 
+      // SDK Usage type doesn't yet expose cache fields; cast until @anthropic-ai/sdk adds them
       const rawUsage = response.usage as unknown as Record<string, unknown>;
       const usage: LlmUsage = {
         inputTokens: response.usage.input_tokens,

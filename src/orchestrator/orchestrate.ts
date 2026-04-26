@@ -98,7 +98,15 @@ export async function orchestrate(
             urgency: 'brief',
             subagent,
             interface: request.channel !== 'telegram' ? request.channel : undefined,
-            payload: sessionId ? { session_id: sessionId } : undefined,
+            payload: {
+              ...(sessionId ? { session_id: sessionId } : {}),
+              ...(llmResponse.usage ? {
+                cached_tokens: llmResponse.usage.cachedTokens,
+                cache_write_tokens: llmResponse.usage.cacheWriteTokens,
+                input_tokens: llmResponse.usage.inputTokens,
+                output_tokens: llmResponse.usage.outputTokens,
+              } : {}),
+            },
           },
           db
         ).catch((err: Error) =>
