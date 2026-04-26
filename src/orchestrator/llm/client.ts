@@ -53,7 +53,11 @@ let clientCache: Anthropic | null = null;
 async function getClient(): Promise<Anthropic> {
   if (!clientCache) {
     const apiKey = await loadSecret('ANTHROPIC_API_KEY');
-    clientCache = new Anthropic({ apiKey, maxRetries: 0 }); // manual retry for logging
+    clientCache = new Anthropic({
+      apiKey,
+      maxRetries: 0, // manual retry for logging
+      defaultHeaders: { 'anthropic-beta': 'prompt-caching-2024-07-31' },
+    });
   }
   return clientCache;
 }
