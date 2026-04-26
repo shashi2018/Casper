@@ -45,10 +45,15 @@ export interface LlmResponse {
   toolCalls?: string[];
 }
 
+// SDK Usage type exposes cache fields as `number | null`; this alias makes them explicit
+type AnthropicUsageWithCache = Anthropic.Messages.Usage & {
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+};
+
 const MAX_RETRIES = 3;
 const RETRY_BASE_MS = 1000;
 
-// Maps Anthropic model IDs to OpenRouter provider/model paths
 const OPENROUTER_MODEL_MAP: Record<string, string> = {
   'claude-haiku-4-5-20251001': 'anthropic/claude-haiku-4-5-20251001',
   'claude-sonnet-4-6':         'anthropic/claude-sonnet-4-6',
@@ -86,7 +91,7 @@ async function callViaOpenRouter(
   const logger = getLogger();
   const apiKey = await loadSecret('OPENROUTER_API_KEY');
   const orModel = OPENROUTER_MODEL_MAP[model] ?? `anthropic/${model}`;
-  // OpenRouter uses standard OpenAI format — concatenate suffix into system message
+  // OpenRouter uses OpenAI message format; no native multi-block system support
   const systemContent = systemSuffix ? `${systemPrompt}\n\n${systemSuffix}` : systemPrompt;
 
   const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -151,11 +156,43 @@ function buildSystemBlocks(options: LlmCallOptions): CacheableBlock[] {
   return blocks;
 }
 
-function accumulateUsage(acc: LlmUsage, rawUsage: Record<string, unknown>): void {
-  acc.inputTokens += (rawUsage['input_tokens'] as number) ?? 0;
-  acc.outputTokens += (rawUsage['output_tokens'] as number) ?? 0;
-  acc.cachedTokens = (acc.cachedTokens ?? 0) + ((rawUsage['cache_read_input_tokens'] as number) ?? 0);
-  acc.cacheWriteTokens = (acc.cacheWriteTokens ?? 0) + ((rawUsage['cache_creation_input_tokens'] as number) ?? 0);
+function accumulateUsage(acc: LlmUsage, rawUsage: AnthropicUsageWithCache): void {
+  acc.inputTokens += rawUsage.input_tokens ?? 0;
+  acc.outputTokens += rawUsage.output_tokens ?? 0;
+  acc.cachedTokens = (acc.cachedTokens ?? 0) + (rawUsage.cache_read_input_tokens ?? 0);
+  acc.cacheWriteTokens = (acc.cacheWriteTokens ?? 0) + (rawUsage.cache_creation_input_tokens ?? 0);
+}
+
+async function executeToolUseBlocks(
+  blocks: Anthropic.Messages.ToolUseBlock[],
+  executor: NonNullable<LlmCallOptions['toolExecutor']>,
+  toolCalls: string[],
+  logger: ReturnType<typeof getLogger>
+): Promise<Anthropic.Messages.ToolResultBlockParam[]> {
+  return Promise.all(
+    blocks.map(async (block) => {
+      toolCalls.push(block.name);
+      try {
+        const result = await executor(block.name, block.input as Record<string, unknown>);
+        return {
+          type: 'tool_result' as const,
+          tool_use_id: block.id,
+          content: JSON.stringify(result),
+        };
+      } catch (err) {
+        logger.warn('Tool executor error', {
+          tool: block.name,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return {
+          type: 'tool_result' as const,
+          tool_use_id: block.id,
+          content: err instanceof Error ? err.message : String(err),
+          is_error: true,
+        };
+      }
+    })
+  );
 }
 
 async function runToolLoop(
@@ -163,12 +200,12 @@ async function runToolLoop(
   model: string,
   systemBlocks: CacheableBlock[],
   options: LlmCallOptions,
+  tools: Anthropic.Messages.Tool[],
+  executor: NonNullable<LlmCallOptions['toolExecutor']>,
   usage: LlmUsage,
   toolCalls: string[]
 ): Promise<string> {
   const logger = getLogger();
-  const tools = options.tools!;
-  const executor = options.toolExecutor!;
 
   const messages: Anthropic.Messages.MessageParam[] = [
     { role: 'user', content: options.userMessage },
@@ -183,7 +220,7 @@ async function runToolLoop(
       messages,
     });
 
-    accumulateUsage(usage, response.usage as unknown as Record<string, unknown>);
+    accumulateUsage(usage, response.usage as AnthropicUsageWithCache);
 
     if (response.stop_reason !== 'tool_use') {
       return response.content
@@ -198,35 +235,11 @@ async function runToolLoop(
 
     messages.push({ role: 'assistant', content: response.content });
 
-    const toolResults: Anthropic.Messages.ToolResultBlockParam[] = await Promise.all(
-      toolUseBlocks.map(async (block) => {
-        toolCalls.push(block.name);
-        try {
-          const result = await executor(block.name, block.input as Record<string, unknown>);
-          return {
-            type: 'tool_result' as const,
-            tool_use_id: block.id,
-            content: JSON.stringify(result),
-          };
-        } catch (err) {
-          logger.warn('Tool executor error', {
-            tool: block.name,
-            error: err instanceof Error ? err.message : String(err),
-          });
-          return {
-            type: 'tool_result' as const,
-            tool_use_id: block.id,
-            content: err instanceof Error ? err.message : String(err),
-            is_error: true,
-          };
-        }
-      })
-    );
+    const toolResults = await executeToolUseBlocks(toolUseBlocks, executor, toolCalls, logger);
 
     messages.push({ role: 'user', content: toolResults });
   }
 
-  // Max depth reached — make one final call without tools to get a text response.
   logger.warn('Tool loop reached max depth, forcing text response', { maxDepth: MAX_TOOL_DEPTH });
   const finalResponse = await client.messages.create({
     model,
@@ -235,7 +248,7 @@ async function runToolLoop(
     messages,
   });
 
-  accumulateUsage(usage, finalResponse.usage as unknown as Record<string, unknown>);
+  accumulateUsage(usage, finalResponse.usage as AnthropicUsageWithCache);
 
   const finalText = finalResponse.content
     .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
@@ -269,7 +282,7 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
       let text: string;
 
       if (options.tools && options.tools.length > 0 && options.toolExecutor) {
-        text = await runToolLoop(client, model, systemBlocks, options, usage, toolCalls);
+        text = await runToolLoop(client, model, systemBlocks, options, options.tools, options.toolExecutor, usage, toolCalls);
       } else {
         const response = await client.messages.create({
           model,
@@ -283,8 +296,7 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
           .map(b => b.text)
           .join('');
 
-        // SDK Usage type doesn't yet expose cache fields; cast until @anthropic-ai/sdk adds them
-        accumulateUsage(usage, response.usage as unknown as Record<string, unknown>);
+        accumulateUsage(usage, response.usage as AnthropicUsageWithCache);
       }
 
       logger.info('LLM call complete', {
