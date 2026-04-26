@@ -72,7 +72,6 @@ interface PlaidTransactionDoc {
   merchant_name?: string;
   amount: number;
   category?: string[];
-  [key: string]: unknown;
 }
 
 function computeCategoryMedians(
@@ -133,7 +132,7 @@ export async function surfaceFinancialAnomalies(
   const rateLimitDoc = await rateLimitRef.get();
   if (rateLimitDoc.exists) {
     const lastAlertMs = (rateLimitDoc.data()!['last_alert_at'] as Timestamp).toMillis();
-    const severity: string = rateLimitDoc.data()!['severity'] as string ?? 'normal';
+    const severity: string = (rateLimitDoc.data()!['severity'] ?? 'normal') as string;
     const elapsed = Date.now() - lastAlertMs;
     if (elapsed < RATE_LIMIT_MINUTES * 60 * 1000 && severity !== 'high') {
       logger.info('surfaceFinancialAnomalies: rate-limited, skipping', {

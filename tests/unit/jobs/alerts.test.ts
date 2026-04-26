@@ -222,6 +222,53 @@ describe('surfaceFinancialAnomalies', () => {
     expect(newMerchantCall).toBeDefined();
   });
 
+  it('does not fire for known merchant seen in 30-day window', async () => {
+    const today = new Date().toISOString().split('T')[0]!;
+    // Date older than 30 days so getMerchantsSeenBefore registers it as known
+    const fortyDaysAgo = new Date(Date.now() - 40 * 24 * 60 * 60 * 1000)
+      .toISOString()
+      .split('T')[0]!;
+    // The mock ignores .where() filters, so both recent and allTime queries
+    // return all rows. getMerchantsSeenBefore(allTime, 30) marks a merchant as
+    // known only when tx.date < (now - 30 days), so the historical record must
+    // be > 30 days old to land in knownMerchants.
+    const db = makeDb(
+      {},
+      {
+        plaid_transactions: [
+          {
+            _id: 'tx-recent',
+            userId: 'u1',
+            transaction_id: 'tx-recent',
+            date: today,
+            amount: 20,
+            category: ['Shopping'],
+            merchant_name: 'FamiliarStore',
+            name: 'FamiliarStore',
+          },
+          {
+            _id: 'tx-hist',
+            userId: 'u1',
+            transaction_id: 'tx-hist',
+            date: fortyDaysAgo,
+            amount: 18,
+            category: ['Shopping'],
+            merchant_name: 'FamiliarStore',
+            name: 'FamiliarStore',
+          },
+        ],
+      }
+    );
+
+    await surfaceFinancialAnomalies('u1', 'chat1', db);
+
+    const newMerchantCall = mockExecute.mock.calls.find(
+      (c) =>
+        (c[4].payload as Record<string, unknown>)['reason'] === 'new_merchant'
+    );
+    expect(newMerchantCall).toBeUndefined();
+  });
+
   it('writes rate limit timestamp after firing', async () => {
     const today = new Date().toISOString().split('T')[0]!;
     const docRefs: Record<string, MockDocRef> = {};
@@ -326,7 +373,7 @@ describe('checkMeetingPrep', () => {
     expect(mockExecute).toHaveBeenCalled();
     const call = mockExecute.mock.calls[0]!;
     expect(call[0]).toBe('calendar');
-    expect(call[1]).toBe('meeting_prep_alert');
+    expect(call[1]).toBe('meeting_no_prep');
   });
 
   it('writes rate limit after run', async () => {

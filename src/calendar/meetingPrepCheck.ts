@@ -33,7 +33,7 @@ function toDate(val: Timestamp | Date): Date {
  * Runs every 15 min via Cloud Scheduler. The dedup layer ensures each event
  * is only alerted once per occurrence.
  */
-export async function runMeetingPrepCheck(ctx: MeetingPrepCheckContext): Promise<void> {
+export async function runMeetingPrepCheck(ctx: MeetingPrepCheckContext): Promise<number> {
   const logger = getLogger();
   const { userId, telegramChatId, db } = ctx;
 
@@ -53,14 +53,15 @@ export async function runMeetingPrepCheck(ctx: MeetingPrepCheckContext): Promise
     docs = snap.docs;
   } catch (err) {
     logger.error('Meeting prep check: failed to query calendar_events', err as Error);
-    return;
+    return 0;
   }
 
   if (docs.length === 0) {
     logger.debug('Meeting prep check: no upcoming meetings', { user_id: userId.slice(0, 8) });
-    return;
+    return 0;
   }
 
+  let firedCount = 0;
   for (const doc of docs) {
     const event = doc.data() as CalendarEventDoc;
     const eventId: string = event.event_id ?? doc.id;
@@ -81,12 +82,12 @@ export async function runMeetingPrepCheck(ctx: MeetingPrepCheckContext): Promise
 
     await executeIfAllowed(
       'calendar',
-      'meeting_prep_alert',
+      'meeting_no_prep',
       userId,
       telegramChatId,
       {
         domain: 'calendar',
-        actionType: 'meeting_prep_alert',
+        actionType: 'meeting_no_prep',
         description,
         payload: {
           event_id: eventId,
@@ -101,9 +102,11 @@ export async function runMeetingPrepCheck(ctx: MeetingPrepCheckContext): Promise
       },
       db
     );
+    firedCount++;
   }
 
-  logger.info('Meeting prep check complete', { user_id: userId.slice(0, 8) });
+  logger.info('Meeting prep check complete', { user_id: userId.slice(0, 8), fired: firedCount });
+  return firedCount;
 }
 
 const CALENDAR_RATE_LIMIT_MINUTES = 30;
@@ -133,7 +136,9 @@ export async function checkMeetingPrep(
     }
   }
 
-  await runMeetingPrepCheck({ userId, telegramChatId, db });
+  const firedCount = await runMeetingPrepCheck({ userId, telegramChatId, db });
 
-  await rateLimitRef.set({ last_alert_at: Timestamp.now() });
+  if (firedCount > 0) {
+    await rateLimitRef.set({ last_alert_at: Timestamp.now() });
+  }
 }

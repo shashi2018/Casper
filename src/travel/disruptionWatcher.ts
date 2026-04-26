@@ -78,38 +78,37 @@ export async function watchTravelDisruptions(
     return;
   }
 
-  for (const trip of trips) {
-    for (const entry of unsurfacedEntries) {
-      const destination = trip.destination ?? 'upcoming trip';
-      const description =
-        `Travel disruption detected for ${destination} (departure ${trip.departure_date ?? 'soon'})`;
+  const primaryTrip = trips[0]!;
+  for (const entry of unsurfacedEntries) {
+    const destination = primaryTrip.destination ?? 'upcoming trip';
+    const description =
+      `Travel disruption detected for ${destination} (departure ${primaryTrip.departure_date ?? 'soon'})`;
 
-      await executeIfAllowed(
-        'travel',
-        'disruption_detected',
-        userId,
-        telegramChatId,
-        {
-          domain: 'travel',
-          actionType: 'disruption_detected',
-          description,
-          payload: {
-            trip_id: trip.trip_id,
-            destination,
-            departure_date: trip.departure_date,
-            source_action_id: entry.action_id,
-          },
+    await executeIfAllowed(
+      'travel',
+      'disruption_detected',
+      userId,
+      telegramChatId,
+      {
+        domain: 'travel',
+        actionType: 'disruption_detected',
+        description,
+        payload: {
+          trip_id: primaryTrip.trip_id,
+          destination,
+          departure_date: primaryTrip.departure_date,
+          source_action_id: entry.action_id,
         },
-        async () => {
-          await db
-            .collection(`users/${userId}/action_log`)
-            .doc(entry.action_id)
-            .update({ surfaced: true, surfaced_at: Timestamp.now() });
-          return { surfaced: true, action_id: entry.action_id };
-        },
-        db
-      );
-    }
+      },
+      async () => {
+        await db
+          .collection(`users/${userId}/action_log`)
+          .doc(entry.action_id)
+          .update({ surfaced: true, surfaced_at: Timestamp.now() });
+        return { surfaced: true, action_id: entry.action_id };
+      },
+      db
+    );
   }
 
   logger.info('watchTravelDisruptions complete', { user_id: userId.slice(0, 8) });
