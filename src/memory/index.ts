@@ -1,5 +1,5 @@
 export * from './types';
 export { loadMemorySlice } from './loader';
-export { writeFact, writePerson, writeDecision } from './writer';
+export { retrieveMemory } from './retrieval';
 export { extractAndStoreMemory } from './extractor';
-export { runMemorySummary } from './summarizer';
+export { summarizeMemory, runMemorySummary } from './summarizer';

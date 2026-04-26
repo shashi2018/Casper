@@ -43,3 +43,14 @@ export interface MemorySlice {
   /** Pre-assembled markdown block, appended after USER.md in workspace */
   compiled: string;
 }
+
+export type MemorySalience = 1 | 2 | 3 | 4 | 5;
+
+export interface MemoryEntry {
+  entry_id: string;
+  user_id: string;
+  topic: string;
+  salience: MemorySalience;
+  references: string[];
+  ts: Timestamp;
+}
