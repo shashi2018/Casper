@@ -34,17 +34,15 @@ app.get('/tools', (_req: Request, res: Response) => {
 
 app.post('/tools/call', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { name, arguments: args } = req.body as { name: string; arguments?: Record<string, unknown> };
+    const { name, arguments: rawArgs } = req.body as { name: string; arguments?: Record<string, unknown> };
 
     if (!name || typeof name !== 'string') {
       res.status(400).json({ ok: false, error: 'missing tool name' });
       return;
     }
 
-    if (!args || typeof args !== 'object') {
-      res.status(400).json({ ok: false, error: 'arguments required' });
-      return;
-    }
+    // All news tools have only optional args, so absent/null arguments is valid.
+    const args: Record<string, unknown> = (rawArgs && typeof rawArgs === 'object') ? rawArgs : {};
 
     let result: unknown;
 
