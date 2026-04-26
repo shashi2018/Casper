@@ -105,3 +105,35 @@ export async function runMeetingPrepCheck(ctx: MeetingPrepCheckContext): Promise
 
   logger.info('Meeting prep check complete', { user_id: userId.slice(0, 8) });
 }
+
+const CALENDAR_RATE_LIMIT_MINUTES = 30;
+
+/**
+ * Rate-limited variant of runMeetingPrepCheck. Checks
+ * users/${userId}/alert_rate_limits/calendar before running; skips if last
+ * alert was < 30 minutes ago. Writes the rate limit timestamp after firing.
+ */
+export async function checkMeetingPrep(
+  userId: string,
+  telegramChatId: string,
+  db: Firestore
+): Promise<void> {
+  const logger = getLogger();
+
+  const rateLimitRef = db.doc(`users/${userId}/alert_rate_limits/calendar`);
+  const rateLimitDoc = await rateLimitRef.get();
+  if (rateLimitDoc.exists) {
+    const lastMs = (rateLimitDoc.data()!['last_alert_at'] as Timestamp).toMillis();
+    const elapsed = Date.now() - lastMs;
+    if (elapsed < CALENDAR_RATE_LIMIT_MINUTES * 60 * 1000) {
+      logger.info('checkMeetingPrep: rate-limited, skipping', {
+        user_id: userId.slice(0, 8),
+      });
+      return;
+    }
+  }
+
+  await runMeetingPrepCheck({ userId, telegramChatId, db });
+
+  await rateLimitRef.set({ last_alert_at: Timestamp.now() });
+}
