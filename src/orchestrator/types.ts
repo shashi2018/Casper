@@ -7,6 +7,11 @@ export interface OrchestratorRequest {
   sessionId?: string;
 }
 
+// Used internally by orchestrate() after injecting session turns context before subagent dispatch.
+export interface SubagentRequest extends OrchestratorRequest {
+  _turnsContext?: string;
+}
+
 // Placeholder — filled in during Phase 6.3 (autonomy framework)
 export interface ActionProposal {
   id: string;

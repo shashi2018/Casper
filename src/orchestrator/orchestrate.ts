@@ -1,13 +1,29 @@
 import crypto from 'crypto';
 import { Firestore } from '@google-cloud/firestore';
-import { loadWorkspace } from './workspace/loader';
-import { loadMemorySlice } from '../memory/loader';
 import { extractAndStoreMemory } from '../memory/extractor';
-import { callLLM } from './llm/client';
-import { OrchestratorRequest, OrchestratorResponse } from './types';
+import { logAction } from '../autonomy/logAction';
+import { classifyIntent, SubagentName } from './subagents/router';
+import { runBriefingAgent } from './subagents/briefing/agent';
+import { runFinanceAgent } from './subagents/finance/agent';
+import { runLifeAgent } from './subagents/life/agent';
+import { loadSession, saveSessionTurn, buildTurnsContext } from './sessions/service';
+import { OrchestratorRequest, OrchestratorResponse, SubagentRequest } from './types';
 import { getLogger } from '../bot/utils/logger';
 
 const DEFAULT_TIMEOUT_MS = 30_000;
+
+async function dispatchToSubagent(
+  subagent: SubagentName,
+  request: SubagentRequest,
+  db?: Firestore
+): Promise<OrchestratorResponse> {
+  switch (subagent) {
+    case 'briefing': return runBriefingAgent(request, db);
+    case 'finance':  return runFinanceAgent(request, db);
+    case 'life':     return runLifeAgent(request, db);
+    default: throw new Error(`Unknown subagent: ${subagent as string}`);
+  }
+}
 
 export async function orchestrate(
   request: OrchestratorRequest,
@@ -31,36 +47,66 @@ export async function orchestrate(
     setTimeout(() => reject(new Error('TIMEOUT')), timeoutMs)
   );
 
-  const { llmResult } = await Promise.race([
+  const { llmResponse, subagent, sessionId } = await Promise.race([
     (async () => {
-      const [workspace, memory] = await Promise.all([
-        loadWorkspace(request.userId, db),
-        db ? loadMemorySlice(request.userId, db) : Promise.resolve(null),
+      // Load session + classify intent in parallel (independent operations).
+      const [session, subagent] = await Promise.all([
+        db ? loadSession(request.userId, db) : Promise.resolve(null),
+        classifyIntent(request.inputText),
       ]);
 
-      // systemPrompt = stable workspace (cached); systemSuffix = dynamic memory (uncached)
-      // Splitting keeps the cached prefix identical across turns even as memory evolves.
-      const llmResult = await callLLM({
-        systemPrompt: workspace.concatenated,
-        systemSuffix: memory?.compiled || undefined,
-        userMessage: request.inputText,
-        taskType: 'default',
-      });
+      logger.info('Intent classified', { requestId, userIdHash, subagent });
 
-      // Fire-and-forget: extract memory from this turn. Never blocks the response.
+      // Inject session turns into the request so subagents can see recent context.
+      const turnsContext = buildTurnsContext(session);
+      const enrichedRequest: SubagentRequest = turnsContext
+        ? { ...request, _turnsContext: turnsContext }
+        : request;
+
+      const llmResponse = await dispatchToSubagent(subagent, enrichedRequest, db);
+      const sessionId = session?.sessionId ?? null;
+
+      // Fire-and-forget: save session turn, extract memory, log action.
       if (db) {
         const chatId = request.sessionId ?? request.userId;
+
+        void saveSessionTurn(
+          request.userId,
+          { userMessage: request.inputText, assistantResponse: llmResponse.text, surface: request.channel },
+          db
+        ).catch((err: Error) =>
+          logger.warn('Session save failed silently', { error: err.message })
+        );
+
         void extractAndStoreMemory(
           request.userId,
           chatId,
-          { userMessage: request.inputText, assistantResponse: llmResult.text },
+          { userMessage: request.inputText, assistantResponse: llmResponse.text },
           db
         ).catch((err: Error) =>
           logger.warn('Memory extraction failed silently', { error: err.message })
         );
+
+        void logAction(
+          {
+            user_id: request.userId,
+            domain: 'orchestrator',
+            action_type: 'turn',
+            description: `Turn handled by ${subagent} subagent`,
+            status: 'executed',
+            autonomy_level: 'observe',
+            urgency: 'brief',
+            subagent,
+            interface: request.channel !== 'telegram' ? request.channel : undefined,
+            payload: sessionId ? { session_id: sessionId } : undefined,
+          },
+          db
+        ).catch((err: Error) =>
+          logger.warn('Turn log write failed silently', { error: err.message })
+        );
       }
 
-      return { llmResult };
+      return { llmResponse, subagent, sessionId };
     })(),
     timeout,
   ]);
@@ -68,11 +114,9 @@ export async function orchestrate(
   logger.info('Orchestration complete', {
     requestId,
     userIdHash,
-    model: llmResult.model,
-    inputTokens: llmResult.usage.inputTokens,
-    outputTokens: llmResult.usage.outputTokens,
+    subagent,
     latencyMs: Date.now() - startMs,
   });
 
-  return { text: llmResult.text };
+  return llmResponse;
 }

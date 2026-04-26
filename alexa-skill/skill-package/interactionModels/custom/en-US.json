@@ -1,0 +1,62 @@
+{
+  "interactionModel": {
+    "languageModel": {
+      "invocationName": "casper",
+      "intents": [
+        {
+          "name": "AskCasper",
+          "slots": [
+            {
+              "name": "query",
+              "type": "AMAZON.SearchQuery"
+            }
+          ],
+          "samples": [
+            "ask {query}",
+            "{query}",
+            "I want to know {query}",
+            "can you tell me {query}",
+            "what is {query}"
+          ]
+        },
+        {
+          "name": "MorningBrief",
+          "slots": [],
+          "samples": [
+            "morning brief",
+            "give me my morning brief",
+            "what's my morning brief",
+            "daily briefing",
+            "morning update",
+            "what's going on today"
+          ]
+        },
+        {
+          "name": "WhatsNext",
+          "slots": [],
+          "samples": [
+            "what's next",
+            "what's next on my agenda",
+            "what do I have next",
+            "what's coming up",
+            "what's on my schedule",
+            "next appointment"
+          ]
+        },
+        {
+          "name": "AMAZON.HelpIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.CancelIntent",
+          "samples": []
+        },
+        {
+          "name": "AMAZON.StopIntent",
+          "samples": []
+        }
+      ],
+      "types": []
+    }
+  }
+}

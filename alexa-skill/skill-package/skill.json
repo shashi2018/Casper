@@ -1,0 +1,50 @@
+{
+  "manifest": {
+    "publishingInformation": {
+      "locales": {
+        "en-US": {
+          "summary": "Casper is your personal AI assistant. Ask it anything, get your morning brief, or find out what's next.",
+          "examplePhrases": [
+            "Alexa, open casper",
+            "Alexa, ask casper for my morning brief",
+            "Alexa, ask casper what's next"
+          ],
+          "keywords": [
+            "assistant",
+            "personal",
+            "ai",
+            "brief",
+            "schedule"
+          ],
+          "name": "Casper",
+          "description": "Casper is a single-user personal AI assistant. It can answer questions, deliver your morning brief, and tell you what's next on your agenda.",
+          "smallIconUri": "https://casper-ai-assistant.app/alexa-icon-108.png",
+          "largeIconUri": "https://casper-ai-assistant.app/alexa-icon-512.png"
+        }
+      },
+      "isAvailableWorldwide": false,
+      "testingInstructions": "Say 'Alexa, open casper' then ask anything. Account linking is required via Google OAuth.",
+      "category": "PRODUCTIVITY_AND_UTILITIES",
+      "distributionCountries": ["US"]
+    },
+    "apis": {
+      "custom": {
+        "endpoint": {
+          "uri": "https://casper-bot-54afjmwjhq-uc.a.run.app/alexa"
+        },
+        "interfaces": []
+      }
+    },
+    "manifestVersion": "1.0",
+    "permissions": [],
+    "privacyAndCompliance": {
+      "allowsPurchases": false,
+      "usesPersonalInfo": true,
+      "isChildDirected": false,
+      "isExportCompliant": true,
+      "containsAds": false,
+      "privacyPolicyUrl": "https://casper-ai-assistant.app/privacy",
+      "termsOfUseUrl": "https://casper-ai-assistant.app/terms"
+    }
+  }
+}

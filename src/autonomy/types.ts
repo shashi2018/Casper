@@ -31,6 +31,10 @@ export interface ActionLogEntry {
   payload?: Record<string, unknown>;
   /** Result from the executor, populated on executed/failed */
   outcome?: Record<string, unknown>;
+  /** Origin interface — set for non-Telegram entry points (e.g. 'pi', 'ios', 'alexa') */
+  interface?: string;
+  /** Subagent that triggered this action (e.g. 'briefing', 'finance', 'life') */
+  subagent?: string;
   ts_created: Timestamp;
   ts_updated: Timestamp;
 }

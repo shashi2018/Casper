@@ -16,6 +16,10 @@ import type { Express, Request, Response, NextFunction } from 'express';
 import { attachVoiceWebSocket } from './voice/websocket';
 import { createOrchestratorRouter } from '../orchestrator/route';
 import { createJobsRouter } from '../jobs/router';
+import { createShortcutRouter } from '../api/routes/shortcut';
+import { createAlexaRouter } from '../api/routes/alexa';
+import { createDeviceRouter } from '../api/routes/device';
+import { createHandoffRouter } from '../api/routes/handoff';
 import helmet from 'helmet';
 import { Firestore } from '@google-cloud/firestore';
 import { WebhookHandler } from './webhook/handler';
@@ -453,8 +457,20 @@ export async function createServer(
   // Orchestrator route — JWT-gated, 30s timeout
   app.use('/orchestrator', createOrchestratorRouter(db));
 
+  // Multi-device handoff state — JWT-gated
+  if (db) app.use('/handoff', createHandoffRouter(db));
+
   // Scheduled job endpoints — Cloud Scheduler auth
   if (db) app.use('/jobs', createJobsRouter(db));
+
+  // iOS Shortcut endpoint — shared-secret auth, no JWT required
+  app.use('/shortcut', createShortcutRouter(db));
+
+  // Alexa Custom Skill endpoint — Amazon signature verification + account linking
+  app.use('/alexa', createAlexaRouter(db));
+
+  // Raspberry Pi device pairing endpoint
+  app.use('/device', createDeviceRouter(db));
 
   // 404 handler
   app.use((req: Request, res: Response) => {

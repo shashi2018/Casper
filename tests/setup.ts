@@ -26,6 +26,8 @@ const testSecrets: Record<string, string> = {
   TELEGRAM_WEBHOOK_SECRET: 'test-webhook-secret-token',
   OPENROUTER_API_KEY: 'test-openrouter-api-key',
   ANTHROPIC_API_KEY: 'test-anthropic-api-key',
+  CASPER_SHORTCUT_SECRET: 'test-shortcut-secret',
+  CASPER_ALEXA_SKILL_ID: 'amzn1.ask.skill.test-skill-id',
 };
 for (const [key, value] of Object.entries(testSecrets)) {
   if (!process.env[key]) process.env[key] = value;

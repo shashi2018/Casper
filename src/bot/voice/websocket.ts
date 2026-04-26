@@ -2,14 +2,18 @@ import http from 'http';
 import { URL } from 'url';
 import { WebSocketServer, WebSocket } from 'ws';
 import * as admin from 'firebase-admin';
+import * as jwt from 'jsonwebtoken';
 import { Firestore } from '@google-cloud/firestore';
 import { logInfo, logError } from '../utils/logger';
 import { createSttStream, SttStream, TranscriptEvent } from './stt-service';
 import { createTtsStream } from './tts-service';
 import { orchestrate } from '../../orchestrator/orchestrate';
+import { loadSecret } from '../../utils/secrets/load-secret';
+import { logAction } from '../../autonomy/logAction';
 
 interface AuthenticatedSocket extends WebSocket {
   uid: string;
+  isPiDevice?: boolean;
 }
 
 let adminApp: admin.app.App | null = null;
@@ -21,6 +25,17 @@ function getAdminApp(): admin.app.App {
       : admin.initializeApp({ projectId: process.env.GOOGLE_CLOUD_PROJECT || 'casper-2369' });
   }
   return adminApp;
+}
+
+interface DeviceTokenPayload {
+  sub: string;
+  userId: string;
+}
+
+async function verifyDeviceToken(token: string): Promise<{ userId: string; deviceId: string }> {
+  const secret = await loadSecret('CASPER_DEVICE_JWT_SECRET');
+  const payload = jwt.verify(token, secret, { algorithms: ['HS256'] }) as DeviceTokenPayload;
+  return { userId: payload.userId, deviceId: payload.sub };
 }
 
 function send(socket: WebSocket, payload: object): void {
@@ -39,7 +54,8 @@ function bindSttEvents(
   socket: WebSocket,
   uid: string,
   session: VoiceSession,
-  db?: Firestore
+  db?: Firestore,
+  isPiDevice?: boolean
 ): void {
   stt.on('transcript', (event: TranscriptEvent) => {
     if (!event.isFinal) {
@@ -57,6 +73,19 @@ function bindSttEvents(
       .then((response) => {
         send(socket, { type: 'response', text: response.text });
         send(socket, { type: 'status', status: 'speaking' });
+
+        if (isPiDevice && db) {
+          logAction({
+            user_id: uid,
+            domain: 'voice',
+            action_type: 'voice_turn',
+            description: event.text.slice(0, 200),
+            status: 'executed',
+            autonomy_level: 'auto',
+            urgency: 'brief',
+            interface: 'pi',
+          }, db).catch(() => { /* non-fatal */ });
+        }
 
         const tts = createTtsStream(response.text);
         tts.on('data', (chunk: { mimeType: string; data: Buffer }) => {
@@ -106,20 +135,30 @@ export function attachVoiceWebSocket(server: http.Server, db?: Firestore): void 
       return;
     }
 
+    let uid: string;
+    let isPiDevice = false;
     try {
       const decoded = await getAdminApp().auth().verifyIdToken(token);
-      const uid = decoded.uid;
-
-      wss.handleUpgrade(req, socket, head, (ws) => {
-        const authedSocket = ws as AuthenticatedSocket;
-        authedSocket.uid = uid;
-        wss.emit('connection', authedSocket, req);
-      });
-    } catch (err) {
-      logError('WebSocket auth failed', err as Error);
-      socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
-      socket.destroy();
+      uid = decoded.uid;
+    } catch {
+      // Not a Firebase token — try device JWT
+      try {
+        const { userId } = await verifyDeviceToken(token);
+        uid = userId;
+        isPiDevice = true;
+      } catch {
+        socket.write('HTTP/1.1 401 Unauthorized\r\n\r\n');
+        socket.destroy();
+        return;
+      }
     }
+
+    wss.handleUpgrade(req, socket, head, (ws) => {
+      const authedSocket = ws as AuthenticatedSocket;
+      authedSocket.uid = uid;
+      authedSocket.isPiDevice = isPiDevice;
+      wss.emit('connection', authedSocket, req);
+    });
   });
 
   wss.on('connection', (ws: WebSocket, _req: http.IncomingMessage) => {
@@ -137,7 +176,7 @@ export function attachVoiceWebSocket(server: http.Server, db?: Firestore): void 
       if (!session.stt) {
         const stt = createSttStream();
         session.stt = stt;
-        bindSttEvents(stt, ws, authedSocket.uid, session, db);
+        bindSttEvents(stt, ws, authedSocket.uid, session, db, authedSocket.isPiDevice);
         send(ws, { type: 'status', status: 'listening' });
       }
 
