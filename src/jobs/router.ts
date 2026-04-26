@@ -7,7 +7,9 @@ import { sendMeetingBrief } from './briefs/meeting';
 import { runAnomalyScan } from './alerts/anomalyScan';
 import { runTravelAlert } from './alerts/travelAlert';
 import { runHealthGoalAlert } from './alerts/healthGoalAlert';
-import { runMeetingPrepCheck } from '../calendar/meetingPrepCheck';
+import { runMeetingPrepCheck, checkMeetingPrep } from '../calendar/meetingPrepCheck';
+import { surfaceFinancialAnomalies } from '../financial/anomalySurfacing';
+import { watchTravelDisruptions } from '../travel/disruptionWatcher';
 import { runMemorySummary } from '../memory/summarizer';
 import { getLogger } from '../bot/utils/logger';
 import { loadSecret } from '../utils/secrets/load-secret';
@@ -146,6 +148,66 @@ export function createJobsRouter(db: Firestore): Router {
         res.json({ ok: true });
       } catch (err) {
         logger.error('Meeting prep check job failed', err as Error);
+        res.status(500).json({ error: 'Job failed' });
+      }
+    })();
+  });
+
+  router.post('/alerts/financial', (req: Request, res: Response): void => {
+    const userId: string = process.env.CASPER_USER_ID ?? '';
+    const chatId: string = process.env.CASPER_TELEGRAM_CHAT_ID ?? '';
+
+    if (!userId || !chatId) {
+      res.status(500).json({ error: 'CASPER_USER_ID or CASPER_TELEGRAM_CHAT_ID not set' });
+      return;
+    }
+
+    void (async () => {
+      try {
+        await surfaceFinancialAnomalies(userId, chatId, db);
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error('Financial anomaly alert job failed', err as Error);
+        res.status(500).json({ error: 'Job failed' });
+      }
+    })();
+  });
+
+  router.post('/alerts/calendar', (req: Request, res: Response): void => {
+    const userId: string = process.env.CASPER_USER_ID ?? '';
+    const chatId: string = process.env.CASPER_TELEGRAM_CHAT_ID ?? '';
+
+    if (!userId || !chatId) {
+      res.status(500).json({ error: 'CASPER_USER_ID or CASPER_TELEGRAM_CHAT_ID not set' });
+      return;
+    }
+
+    void (async () => {
+      try {
+        await checkMeetingPrep(userId, chatId, db);
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error('Calendar meeting prep alert job failed', err as Error);
+        res.status(500).json({ error: 'Job failed' });
+      }
+    })();
+  });
+
+  router.post('/alerts/travel', (req: Request, res: Response): void => {
+    const userId: string = process.env.CASPER_USER_ID ?? '';
+    const chatId: string = process.env.CASPER_TELEGRAM_CHAT_ID ?? '';
+
+    if (!userId || !chatId) {
+      res.status(500).json({ error: 'CASPER_USER_ID or CASPER_TELEGRAM_CHAT_ID not set' });
+      return;
+    }
+
+    void (async () => {
+      try {
+        await watchTravelDisruptions(userId, chatId, db);
+        res.json({ ok: true });
+      } catch (err) {
+        logger.error('Travel disruption alert job failed', err as Error);
         res.status(500).json({ error: 'Job failed' });
       }
     })();

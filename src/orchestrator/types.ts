@@ -20,11 +20,21 @@ export interface ActionProposal {
   description: string;
 }
 
+export interface LlmTurnUsage {
+  cachedTokens?: number;
+  cacheWriteTokens?: number;
+  inputTokens?: number;
+  outputTokens?: number;
+}
+
 export interface OrchestratorResponse {
   text: string;
+  usage?: LlmTurnUsage;
   proposals?: ActionProposal[];
   renderingHints?: {
     ssml?: boolean;
     markdown?: boolean;
   };
+  /** Tool names called during subagent processing (empty if no tools were used). */
+  toolCalls?: string[];
 }

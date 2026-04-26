@@ -3,13 +3,14 @@ import { loadSecret } from '../../utils/secrets/load-secret';
 import { getLogger } from '../../bot/utils/logger';
 import { TaskType, pickModel } from './tiering';
 
+const MAX_TOOL_DEPTH = 3;
+
 export interface LlmCallOptions {
   systemPrompt: string;
   userMessage: string;
   taskType?: TaskType;
   /** Override model selection entirely */
   model?: string;
-  tools?: unknown[];
   /**
    * When true (default), mark systemPrompt with cache_control: ephemeral.
    * If systemSuffix is also provided, only systemPrompt is cached.
@@ -21,6 +22,10 @@ export interface LlmCallOptions {
    * every call and should not be part of the cached prefix.
    */
   systemSuffix?: string;
+  /** Tool definitions to pass to the API (Anthropic SDK type). */
+  tools?: Anthropic.Messages.Tool[];
+  /** Callback invoked for each tool_use block. Must NOT throw — return error info instead. */
+  toolExecutor?: (toolName: string, toolInput: Record<string, unknown>) => Promise<unknown>;
 }
 
 export interface LlmUsage {
@@ -36,12 +41,19 @@ export interface LlmResponse {
   text: string;
   model: string;
   usage: LlmUsage;
+  /** Names of all tools called during this LLM turn (across all loop iterations). */
+  toolCalls?: string[];
 }
+
+// SDK Usage type exposes cache fields as `number | null`; this alias makes them explicit
+type AnthropicUsageWithCache = Anthropic.Messages.Usage & {
+  cache_read_input_tokens?: number | null;
+  cache_creation_input_tokens?: number | null;
+};
 
 const MAX_RETRIES = 3;
 const RETRY_BASE_MS = 1000;
 
-// Maps Anthropic model IDs to OpenRouter provider/model paths
 const OPENROUTER_MODEL_MAP: Record<string, string> = {
   'claude-haiku-4-5-20251001': 'anthropic/claude-haiku-4-5-20251001',
   'claude-sonnet-4-6':         'anthropic/claude-sonnet-4-6',
@@ -53,7 +65,11 @@ let clientCache: Anthropic | null = null;
 async function getClient(): Promise<Anthropic> {
   if (!clientCache) {
     const apiKey = await loadSecret('ANTHROPIC_API_KEY');
-    clientCache = new Anthropic({ apiKey, maxRetries: 0 }); // manual retry for logging
+    clientCache = new Anthropic({
+      apiKey,
+      maxRetries: 0, // manual retry for logging
+      defaultHeaders: { 'anthropic-beta': 'prompt-caching-2024-07-31' },
+    });
   }
   return clientCache;
 }
@@ -75,7 +91,7 @@ async function callViaOpenRouter(
   const logger = getLogger();
   const apiKey = await loadSecret('OPENROUTER_API_KEY');
   const orModel = OPENROUTER_MODEL_MAP[model] ?? `anthropic/${model}`;
-  // OpenRouter uses standard OpenAI format — concatenate suffix into system message
+  // OpenRouter uses OpenAI message format; no native multi-block system support
   const systemContent = systemSuffix ? `${systemPrompt}\n\n${systemSuffix}` : systemPrompt;
 
   const resp = await fetch('https://openrouter.ai/api/v1/chat/completions', {
@@ -123,24 +139,11 @@ async function callViaOpenRouter(
   };
 }
 
-async function callViaAnthropic(options: LlmCallOptions, model: string): Promise<LlmResponse> {
-  const logger = getLogger();
-  const client = await getClient();
+type CacheableBlock = Anthropic.Messages.TextBlockParam & { cache_control?: { type: 'ephemeral' } };
+
+function buildSystemBlocks(options: LlmCallOptions): CacheableBlock[] {
   const cacheEnabled = options.cacheSystemPrompt !== false;
-
-  const startMs = Date.now();
-  logger.debug('LLM call start', {
-    model,
-    taskType: options.taskType ?? 'default',
-    inputLength: options.userMessage.length,
-    cacheEnabled,
-  });
-
-  // Build the system array:
-  //   - systemPrompt gets cache_control when caching is on (stable workspace content)
-  //   - systemSuffix (dynamic memory slice) is appended WITHOUT cache_control
-  type CacheableBlock = Anthropic.Messages.TextBlockParam & { cache_control?: { type: 'ephemeral' } };
-  const systemBlocks: CacheableBlock[] = [
+  const blocks: CacheableBlock[] = [
     {
       type: 'text',
       text: options.systemPrompt,
@@ -148,32 +151,161 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
     },
   ];
   if (options.systemSuffix) {
-    systemBlocks.push({ type: 'text', text: options.systemSuffix });
+    blocks.push({ type: 'text', text: options.systemSuffix });
   }
+  return blocks;
+}
+
+function accumulateUsage(acc: LlmUsage, rawUsage: AnthropicUsageWithCache): void {
+  acc.inputTokens += rawUsage.input_tokens ?? 0;
+  acc.outputTokens += rawUsage.output_tokens ?? 0;
+  acc.cachedTokens = (acc.cachedTokens ?? 0) + (rawUsage.cache_read_input_tokens ?? 0);
+  acc.cacheWriteTokens = (acc.cacheWriteTokens ?? 0) + (rawUsage.cache_creation_input_tokens ?? 0);
+}
+
+async function executeToolUseBlocks(
+  blocks: Anthropic.Messages.ToolUseBlock[],
+  executor: NonNullable<LlmCallOptions['toolExecutor']>,
+  toolCalls: string[],
+  logger: ReturnType<typeof getLogger>
+): Promise<Anthropic.Messages.ToolResultBlockParam[]> {
+  return Promise.all(
+    blocks.map(async (block) => {
+      toolCalls.push(block.name);
+      try {
+        const result = await executor(block.name, block.input as Record<string, unknown>);
+        return {
+          type: 'tool_result' as const,
+          tool_use_id: block.id,
+          content: JSON.stringify(result),
+        };
+      } catch (err) {
+        logger.warn('Tool executor error', {
+          tool: block.name,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return {
+          type: 'tool_result' as const,
+          tool_use_id: block.id,
+          content: err instanceof Error ? err.message : String(err),
+          is_error: true,
+        };
+      }
+    })
+  );
+}
+
+async function forceFinalResponse(
+  client: Anthropic,
+  model: string,
+  systemBlocks: CacheableBlock[],
+  messages: Anthropic.Messages.MessageParam[],
+  usage: LlmUsage
+): Promise<string> {
+  const logger = getLogger();
+  logger.warn('Tool loop reached max depth, forcing text response', { maxDepth: MAX_TOOL_DEPTH });
+  const response = await client.messages.create({
+    model,
+    max_tokens: 4096,
+    system: systemBlocks,
+    messages,
+  });
+  accumulateUsage(usage, response.usage as AnthropicUsageWithCache);
+  const text = response.content
+    .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
+    .map(b => b.text)
+    .join('');
+  return text || '[Max tool depth reached — partial response]';
+}
+
+async function runToolLoop(
+  client: Anthropic,
+  model: string,
+  systemBlocks: CacheableBlock[],
+  options: LlmCallOptions,
+  tools: Anthropic.Messages.Tool[],
+  executor: NonNullable<LlmCallOptions['toolExecutor']>,
+  usage: LlmUsage,
+  toolCalls: string[]
+): Promise<string> {
+  const logger = getLogger();
+
+  const messages: Anthropic.Messages.MessageParam[] = [
+    { role: 'user', content: options.userMessage },
+  ];
+
+  for (let depth = 0; depth < MAX_TOOL_DEPTH; depth++) {
+    const response = await client.messages.create({
+      model,
+      max_tokens: 4096,
+      system: systemBlocks,
+      tools,
+      messages,
+    });
+
+    accumulateUsage(usage, response.usage as AnthropicUsageWithCache);
+
+    if (response.stop_reason !== 'tool_use') {
+      return response.content
+        .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
+        .map(b => b.text)
+        .join('');
+    }
+
+    const toolUseBlocks = response.content.filter(
+      (b): b is Anthropic.Messages.ToolUseBlock => b.type === 'tool_use'
+    );
+
+    messages.push({ role: 'assistant', content: response.content });
+
+    const toolResults = await executeToolUseBlocks(toolUseBlocks, executor, toolCalls, logger);
+
+    messages.push({ role: 'user', content: toolResults });
+  }
+
+  return forceFinalResponse(client, model, systemBlocks, messages, usage);
+}
+
+async function callViaAnthropic(options: LlmCallOptions, model: string): Promise<LlmResponse> {
+  const logger = getLogger();
+  const client = await getClient();
+
+  const startMs = Date.now();
+  logger.debug('LLM call start', {
+    model,
+    taskType: options.taskType ?? 'default',
+    inputLength: options.userMessage.length,
+    hasTools: !!options.tools?.length,
+  });
+
+  const systemBlocks = buildSystemBlocks(options);
+
+  const usage: LlmUsage = { inputTokens: 0, outputTokens: 0 };
+  const toolCalls: string[] = [];
 
   let attempt = 0;
   while (true) {
     attempt++;
     try {
-      const response = await client.messages.create({
-        model,
-        max_tokens: 4096,
-        system: systemBlocks,
-        messages: [{ role: 'user', content: options.userMessage }],
-      });
+      let text: string;
 
-      const text = response.content
-        .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
-        .map(b => b.text)
-        .join('');
+      if (options.tools && options.tools.length > 0 && options.toolExecutor) {
+        text = await runToolLoop(client, model, systemBlocks, options, options.tools, options.toolExecutor, usage, toolCalls);
+      } else {
+        const response = await client.messages.create({
+          model,
+          max_tokens: 4096,
+          system: systemBlocks,
+          messages: [{ role: 'user', content: options.userMessage }],
+        });
 
-      const rawUsage = response.usage as unknown as Record<string, unknown>;
-      const usage: LlmUsage = {
-        inputTokens: response.usage.input_tokens,
-        outputTokens: response.usage.output_tokens,
-        cachedTokens: rawUsage['cache_read_input_tokens'] as number | undefined,
-        cacheWriteTokens: rawUsage['cache_creation_input_tokens'] as number | undefined,
-      };
+        text = response.content
+          .filter((b): b is Anthropic.Messages.TextBlock => b.type === 'text')
+          .map(b => b.text)
+          .join('');
+
+        accumulateUsage(usage, response.usage as AnthropicUsageWithCache);
+      }
 
       logger.info('LLM call complete', {
         model,
@@ -184,10 +316,16 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
         cacheWriteTokens: usage.cacheWriteTokens,
         cacheHit: (usage.cachedTokens ?? 0) > 0,
         hasSuffix: !!options.systemSuffix,
+        toolCallCount: toolCalls.length,
         latencyMs: Date.now() - startMs,
       });
 
-      return { text, model, usage };
+      return {
+        text,
+        model,
+        usage,
+        ...(toolCalls.length > 0 ? { toolCalls } : {}),
+      };
     } catch (err) {
       const status = typeof (err as Record<string, unknown>)['status'] === 'number'
         ? (err as { status: number }).status : 0;
@@ -198,6 +336,36 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
         continue;
       }
       throw err;
+    }
+  }
+}
+
+export async function* callLLMStream(options: LlmCallOptions): AsyncIterable<string> {
+  // Tool loop cannot be streamed mid-loop; fall back to buffered path and yield the full text.
+  if (options.tools?.length && options.toolExecutor) {
+    const result = await callLLM(options);
+    yield result.text;
+    return;
+  }
+
+  const client = await getClient();
+  const model = options.model ?? pickModel(options.taskType ?? 'default');
+  const systemBlocks = buildSystemBlocks(options);
+
+  // No retry or OpenRouter fallback here — tool-use calls above use the buffered path which has both.
+  const stream = client.messages.stream({
+    model,
+    max_tokens: 4096,
+    system: systemBlocks,
+    messages: [{ role: 'user', content: options.userMessage }],
+  });
+
+  for await (const event of stream) {
+    if (
+      event.type === 'content_block_delta' &&
+      event.delta.type === 'text_delta'
+    ) {
+      yield event.delta.text;
     }
   }
 }

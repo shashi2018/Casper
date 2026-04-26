@@ -1,6 +1,7 @@
+import crypto from 'crypto';
 import { Firestore, Timestamp } from '@google-cloud/firestore';
 import { callLLM } from '../orchestrator/llm/client';
-import { writeFact, writePerson, writeDecision } from './writer';
+import { MemoryEntry, MemorySalience } from './types';
 import { getLogger } from '../bot/utils/logger';
 
 export interface ConversationTurn {
@@ -10,30 +11,19 @@ export interface ConversationTurn {
 
 const EXTRACTION_SYSTEM_PROMPT = `You are a memory extraction assistant. Given one turn of a conversation between a user and their AI assistant, identify any information worth remembering long-term.
 
-Extract the following types of memory if present:
-- FACT: Preferences, goals, habits, commitments, context about the user ("I prefer X", "I'm training for Y", "I usually Z", "I don't like A")
-- PERSON: Named people mentioned with relationship or context ("my manager Sarah", "my friend Tom who works at Google")
-- DECISION: Significant choices the user made with reasoning ("I decided to go with X because Y")
-
 Rules:
 - Only extract high-value, durable information — not ephemeral requests or one-off queries
 - If nothing is worth remembering, return an empty JSON array
 - Be conservative: prefer fewer high-quality extractions over many weak ones
-- Keep content concise (one sentence per item)
+- Keep each topic and reference concise (one sentence max)
+- Salience: 5=critical life context, 4=strong preference/goal, 3=useful context, 2=mild preference, 1=trivia
 
-Return ONLY a JSON array. No other text. Each item must be one of:
-{"type":"fact","content":"...","category":"preference|goal|commitment|context","tags":["tag1","tag2"]}
-{"type":"person","name":"...","relationship":"...","context":"..."}
-{"type":"decision","summary":"...","reasoning":"..."}`;
+Return ONLY a JSON array. No other text. Each item must be:
+{"topic":"short topic label","salience":3,"references":["one sentence summary"]}`;
 
-/**
- * Extract memory-worthy content from a conversation turn and persist it
- * via the autonomy framework. This is best-effort: errors are logged but
- * never propagated to the caller.
- */
 export async function extractAndStoreMemory(
   userId: string,
-  chatId: string,
+  _chatId: string,
   turn: ConversationTurn,
   db: Firestore
 ): Promise<void> {
@@ -59,7 +49,6 @@ export async function extractAndStoreMemory(
 
   let proposals: unknown[];
   try {
-    // Strip markdown code fences if the model wrapped the JSON
     const jsonText = raw.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
     proposals = JSON.parse(jsonText);
     if (!Array.isArray(proposals)) return;
@@ -71,40 +60,36 @@ export async function extractAndStoreMemory(
     return;
   }
 
+  const now = Timestamp.now();
+  const writes: Promise<unknown>[] = [];
+
   for (const proposal of proposals) {
     if (!proposal || typeof proposal !== 'object') continue;
     const p = proposal as Record<string, unknown>;
 
-    try {
-      if (p['type'] === 'fact' && typeof p['content'] === 'string') {
-        await writeFact(userId, chatId, {
-          content: p['content'],
-          category: typeof p['category'] === 'string' ? p['category'] : 'context',
-          tags: Array.isArray(p['tags']) ? (p['tags'] as string[]) : [],
-          confidence: 0.8,
-          source: 'llm_inferred',
-        }, db);
-      } else if (p['type'] === 'person' && typeof p['name'] === 'string') {
-        await writePerson(userId, chatId, {
-          name: p['name'],
-          relationship: typeof p['relationship'] === 'string' ? p['relationship'] : undefined,
-          context: typeof p['context'] === 'string' ? p['context'] : '',
-        }, db);
-      } else if (p['type'] === 'decision' && typeof p['summary'] === 'string') {
-        await writeDecision(userId, {
-          summary: p['summary'],
-          reasoning: typeof p['reasoning'] === 'string' ? p['reasoning'] : undefined,
-          ts_decided: Timestamp.now(),
-        }, db);
-      }
-    } catch (err) {
-      logger.warn('Memory extraction: failed to store proposal', {
-        type: p['type'],
-        error: err instanceof Error ? err.message : String(err),
-        user_id: userId.slice(0, 8),
-      });
-    }
+    if (typeof p['topic'] !== 'string' || !p['topic']) continue;
+
+    const rawSalience = typeof p['salience'] === 'number' ? p['salience'] : 3;
+    const salience = (Math.min(5, Math.max(1, Math.round(rawSalience))) as MemorySalience);
+
+    const references: string[] = Array.isArray(p['references'])
+      ? (p['references'] as unknown[]).filter((r): r is string => typeof r === 'string')
+      : [];
+
+    const entry_id = `mem-${crypto.randomBytes(6).toString('hex')}`;
+    const entry: MemoryEntry = {
+      entry_id,
+      user_id: userId,
+      topic: p['topic'],
+      salience,
+      references,
+      ts: now,
+    };
+
+    writes.push(db.doc(`users/${userId}/memory/${entry_id}`).set(entry));
   }
+
+  await Promise.all(writes);
 
   logger.info('Memory extraction complete', {
     proposals: proposals.length,
