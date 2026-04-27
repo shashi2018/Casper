@@ -266,6 +266,71 @@ async function runToolLoop(
   return forceFinalResponse(client, model, systemBlocks, messages, usage);
 }
 
+async function* runToolLoopStream(
+  client: Anthropic,
+  model: string,
+  systemBlocks: CacheableBlock[],
+  options: LlmCallOptions,
+  tools: Anthropic.Messages.Tool[],
+  executor: NonNullable<LlmCallOptions['toolExecutor']>
+): AsyncGenerator<string> {
+  const logger = getLogger();
+
+  const messages: Anthropic.Messages.MessageParam[] = [
+    { role: 'user', content: options.userMessage },
+  ];
+
+  for (let depth = 0; depth < MAX_TOOL_DEPTH; depth++) {
+    const stream = client.messages.stream({
+      model,
+      max_tokens: 4096,
+      system: systemBlocks,
+      tools,
+      messages,
+    });
+
+    // Yield text_deltas in real-time so the voice TTS / Telegram surface starts
+    // playing/typing as soon as tokens arrive. Tool_use blocks come through as
+    // content_block_start + input_json_delta + content_block_stop events; we
+    // ignore those here and let stream.finalMessage() assemble them below.
+    for await (const event of stream) {
+      if (
+        event.type === 'content_block_delta' &&
+        event.delta.type === 'text_delta'
+      ) {
+        yield event.delta.text;
+      }
+    }
+
+    const finalMessage = await stream.finalMessage();
+
+    if (finalMessage.stop_reason !== 'tool_use') {
+      return;
+    }
+
+    const toolUseBlocks = finalMessage.content.filter(
+      (b): b is Anthropic.Messages.ToolUseBlock => b.type === 'tool_use'
+    );
+
+    messages.push({ role: 'assistant', content: finalMessage.content });
+
+    const toolResults = await executeToolUseBlocks(toolUseBlocks, executor, [], logger);
+
+    messages.push({ role: 'user', content: toolResults });
+  }
+
+  // Max depth reached. Mirror the buffered path: force a non-streaming final
+  // response so the consumer always closes with a coherent answer, delivered
+  // as one buffered chunk.
+  logger.warn('Streaming tool loop reached max depth, forcing buffered final response', {
+    maxDepth: MAX_TOOL_DEPTH,
+  });
+  const finalText = await forceFinalResponse(
+    client, model, systemBlocks, messages, { inputTokens: 0, outputTokens: 0 }
+  );
+  if (finalText) yield finalText;
+}
+
 async function callViaAnthropic(options: LlmCallOptions, model: string): Promise<LlmResponse> {
   const logger = getLogger();
   const client = await getClient();
@@ -343,19 +408,24 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
 export async function* callLLMStream(options: LlmCallOptions): AsyncIterable<string> {
   const logger = getLogger();
 
-  // Tool loop cannot be streamed mid-loop; fall back to buffered path and yield the full text.
-  if (options.tools?.length && options.toolExecutor) {
-    const result = await callLLM(options);
-    yield result.text;
-    return;
-  }
-
   let yieldedAny = false;
 
   try {
     const client = await getClient();
     const model = options.model ?? pickModel(options.taskType ?? 'default');
     const systemBlocks = buildSystemBlocks(options);
+
+    if (options.tools?.length && options.toolExecutor) {
+      // Streaming tool loop: yields text_deltas across all iterations, executes
+      // tools between iterations, resumes streaming until end_turn or max depth.
+      for await (const chunk of runToolLoopStream(
+        client, model, systemBlocks, options, options.tools, options.toolExecutor
+      )) {
+        yield chunk;
+        yieldedAny = true;
+      }
+      return;
+    }
 
     const stream = client.messages.stream({
       model,
