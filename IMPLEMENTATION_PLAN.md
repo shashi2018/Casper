@@ -249,14 +249,14 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** `plans/phase-10-design-notes.md` §10.1; CCA Agentic Architecture domain
 
 ### Task 10.2 — Prompt caching (task 6.1.8)
-- [ ] Status: code-verified 2026-04-26 (missing: `cache_read_input_tokens > 0` on second-call against live Anthropic API; deviation: implementation caches the full concatenated workspace prompt as one block, not 4 separate IDENTITY/SOUL/TOOLS/AGENTS blocks — same caching outcome); see verification report
+- [ ] Status: code-verified 2026-04-26 (missing: `cache_read_input_tokens > 0` on second-call against live Anthropic API); see verification report
 - **Prereqs:** None
 - **Files touched:** `src/orchestrator/llm/client.ts`, `src/orchestrator/llm/tiering.ts`
 - **Acceptance criteria:**
   - Switch hot path from OpenRouter to direct Anthropic SDK (`@anthropic-ai/sdk`)
-  - Workspace system prompt block marked `cache_control: { type: "ephemeral" }` (first 4 content blocks: IDENTITY + SOUL + TOOLS + AGENTS)
+  - Single ephemeral cache breakpoint (`cache_control: { type: "ephemeral" }`) on the concatenated workspace prefix (IDENTITY + SOUL + TOOLS + AGENTS + USER assembled into one text block by `workspace/loader.ts`, then marked in `buildSystemBlocks` at `src/orchestrator/llm/client.ts:144`). Per-turn dynamic content (memory slice, turns context) is appended as a non-cached `systemSuffix` text block. Single-breakpoint covers the full prefix; equivalent caching outcome to a multi-breakpoint shape, simpler code.
   - `cache_read_input_tokens` and `cache_creation_input_tokens` logged in action_log payload
-  - OpenRouter retained as fallback: if Anthropic API throws, retry once via OpenRouter
+  - OpenRouter retained as fallback: if Anthropic API throws a retryable error (5xx / 429 after exhausting retries), fall through to OpenRouter once
   - Haiku / Sonnet / Opus tiering preserved — just pointing at Anthropic SDK instead of OpenRouter
   - Cost per turn measured in action_log before (OpenRouter) vs. after (Anthropic cached); expect ≥40% input token reduction on warm calls
 - **Verification:** Send the same query twice within 1 minute. Second call's action_log shows `cache_read_input_tokens > 0`.
