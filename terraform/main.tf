@@ -276,30 +276,14 @@ resource "google_monitoring_dashboard" "casper_dashboard" {
 }
 
 # -----------------------------------------------------------------------
-# KMS Module
+# KMS module is declared in kms.tf (with the full config — custom key
+# rings, crypto keys, envelope encryption, IAM bindings, rotation). The
+# minimal stub that used to live here was a duplicate that broke
+# `terraform validate`. Removed 2026-04-26.
+#
+# Secrets module: same story — declared in secrets.tf with full config;
+# minimal stub here was a duplicate, removed 2026-04-26.
 # -----------------------------------------------------------------------
-
-module "kms" {
-  source      = "./modules/kms"
-  project_id  = local.project_id
-  environment = local.environment
-
-  common_labels = local.common_labels
-
-  depends_on = [google_project_service.casper_apis]
-}
-
-# -----------------------------------------------------------------------
-# Secrets Module
-# -----------------------------------------------------------------------
-
-module "secrets" {
-  source      = "./modules/secrets"
-  project_id  = local.project_id
-  environment = local.environment
-
-  depends_on = [google_project_service.casper_apis]
-}
 
 # -----------------------------------------------------------------------
 # Outputs moved to outputs.tf to avoid duplication
