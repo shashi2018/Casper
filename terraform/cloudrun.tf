@@ -53,6 +53,8 @@ module "bot" {
     GEMINI_API_KEY             = "casper-gemini-api-key"
     FITBIT_CLIENT_ID           = "casper-fitbit-client-id"
     FITBIT_CLIENT_SECRET       = "casper-fitbit-client-secret"
+    CASPER_SHORTCUT_SECRET     = "casper-shortcut-secret"
+    CASPER_DEVICE_JWT_SECRET   = "casper-device-jwt-secret"
   }
 
   # Cloud Run sizing

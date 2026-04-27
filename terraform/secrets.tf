@@ -91,6 +91,42 @@ resource "google_secret_manager_secret" "admin_user_ids" {
   depends_on = [google_project_service.casper_apis]
 }
 
+# Pi-pairing flow secrets (Task 9.5).
+# - shortcut_secret: gates POST /api/device/generate-code via the X-Casper-Secret
+#   header (also used by the iOS Shortcut endpoint).
+# - device_jwt_signing_key: HS256 signing key for the device JWT issued at
+#   POST /api/device/pair and verified by the /voice WebSocket.
+#
+# This file declares the secret containers only. Versions (the actual values)
+# are added out-of-band — see the operator notes in plans/phase-11-prep.md
+# Task 9.5. Secret values must NEVER live in Terraform state.
+
+resource "google_secret_manager_secret" "shortcut_secret" {
+  secret_id = "casper-shortcut-secret"
+  project   = var.project_id
+
+  replication {
+    auto {}
+  }
+
+  labels = merge(local.common_labels, { secret-type = "shortcut-gate" })
+
+  depends_on = [google_project_service.casper_apis]
+}
+
+resource "google_secret_manager_secret" "device_jwt_signing_key" {
+  secret_id = "casper-device-jwt-secret"
+  project   = var.project_id
+
+  replication {
+    auto {}
+  }
+
+  labels = merge(local.common_labels, { secret-type = "device-jwt" })
+
+  depends_on = [google_project_service.casper_apis]
+}
+
 # -----------------------------------------------------------------------
 # Secret Manager Module
 # -----------------------------------------------------------------------
