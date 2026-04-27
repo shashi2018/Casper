@@ -292,7 +292,7 @@ Full historical task detail for completed phases is preserved in git history and
 - **Reference:** `plans/phase-10-design-notes.md` §10.4; Section 6 of complete-reference
 
 ### Task 10.5 — LLM streaming
-- [ ] Status: code-verified 2026-04-26 with **two code-level gaps** + behavioral verification missing. Code gaps: (1) agentic-loop streaming falls back to buffered (`callLLMStream` with `tools` calls `callLLM` and yields the full text in one chunk, per `client.ts:344-348`) — does not stream tool_use → tool_result → resumption as the spec requires; (2) no graceful fallback to buffered `callLLM` if stream errors mid-response (the comment in `client.ts:355` acknowledges the omission). Behavioral missing: voice latency ≥30% improvement measurement. See verification report.
+- [ ] Status: code-verified 2026-04-26 with **one remaining code-level gap** + behavioral verification missing. Code gap: agentic-loop streaming falls back to buffered (`callLLMStream` with `tools` calls `callLLM` and yields the full text in one chunk, per `client.ts:344-348`) — does not stream tool_use → tool_result → resumption as the spec requires. (Earlier gap — no graceful fallback if stream errors mid-response — closed on `feat/phase-10-5b-stream-error-fallback`: pre-stream / first-chunk errors now fall back to buffered `callLLM`; mid-stream errors after partial yields rethrow to avoid duplicating content.) Behavioral missing: voice latency ≥30% improvement measurement. See verification report.
 - **Prereqs:** 10.1 (stable agentic loop)
 - **Files touched:** `src/orchestrator/llm/client.ts`, `src/bot/voice/websocket.ts`, `src/bot/webhook/handler.ts`
 - **Acceptance criteria:**

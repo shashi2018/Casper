@@ -76,4 +76,57 @@ describe('callLLMStream', () => {
     expect(mockMessagesStream).toHaveBeenCalled();
     expect(mockCreate).not.toHaveBeenCalled();
   });
+
+  it('falls back to buffered callLLM when stream errors before first chunk', async () => {
+    const { callLLMStream } = await import('../../../src/orchestrator/llm/client');
+
+    mockMessagesStream.mockReturnValue({
+      [Symbol.asyncIterator]: async function* () {
+        throw new Error('connection reset');
+      },
+    });
+
+    mockCreate.mockResolvedValueOnce({
+      content: [{ type: 'text', text: 'fallback response' }],
+      stop_reason: 'end_turn',
+      usage: { input_tokens: 5, output_tokens: 5 },
+      model: 'claude-sonnet-4-6',
+    });
+
+    const chunks: string[] = [];
+    for await (const chunk of callLLMStream({ systemPrompt: 'sys', userMessage: 'hi' })) {
+      chunks.push(chunk);
+    }
+
+    expect(chunks).toEqual(['fallback response']);
+    expect(mockMessagesStream).toHaveBeenCalledTimes(1);
+    expect(mockCreate).toHaveBeenCalledTimes(1);
+  });
+
+  it('rethrows when stream errors after yielding partial content (no fallback to avoid duplication)', async () => {
+    const { callLLMStream } = await import('../../../src/orchestrator/llm/client');
+
+    mockMessagesStream.mockReturnValue({
+      [Symbol.asyncIterator]: async function* () {
+        yield { type: 'content_block_delta', delta: { type: 'text_delta', text: 'partial' } };
+        throw new Error('connection dropped mid-stream');
+      },
+    });
+
+    const chunks: string[] = [];
+    let caught: Error | null = null;
+    try {
+      for await (const chunk of callLLMStream({ systemPrompt: 'sys', userMessage: 'hi' })) {
+        chunks.push(chunk);
+      }
+    } catch (err) {
+      caught = err as Error;
+    }
+
+    expect(chunks).toEqual(['partial']);
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught?.message).toContain('connection dropped mid-stream');
+    // Fallback would duplicate content already yielded, so callLLM must NOT be invoked.
+    expect(mockCreate).not.toHaveBeenCalled();
+  });
 });

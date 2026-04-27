@@ -341,6 +341,8 @@ async function callViaAnthropic(options: LlmCallOptions, model: string): Promise
 }
 
 export async function* callLLMStream(options: LlmCallOptions): AsyncIterable<string> {
+  const logger = getLogger();
+
   // Tool loop cannot be streamed mid-loop; fall back to buffered path and yield the full text.
   if (options.tools?.length && options.toolExecutor) {
     const result = await callLLM(options);
@@ -348,25 +350,46 @@ export async function* callLLMStream(options: LlmCallOptions): AsyncIterable<str
     return;
   }
 
-  const client = await getClient();
-  const model = options.model ?? pickModel(options.taskType ?? 'default');
-  const systemBlocks = buildSystemBlocks(options);
+  let yieldedAny = false;
 
-  // No retry or OpenRouter fallback here — tool-use calls above use the buffered path which has both.
-  const stream = client.messages.stream({
-    model,
-    max_tokens: 4096,
-    system: systemBlocks,
-    messages: [{ role: 'user', content: options.userMessage }],
-  });
+  try {
+    const client = await getClient();
+    const model = options.model ?? pickModel(options.taskType ?? 'default');
+    const systemBlocks = buildSystemBlocks(options);
 
-  for await (const event of stream) {
-    if (
-      event.type === 'content_block_delta' &&
-      event.delta.type === 'text_delta'
-    ) {
-      yield event.delta.text;
+    const stream = client.messages.stream({
+      model,
+      max_tokens: 4096,
+      system: systemBlocks,
+      messages: [{ role: 'user', content: options.userMessage }],
+    });
+
+    for await (const event of stream) {
+      if (
+        event.type === 'content_block_delta' &&
+        event.delta.type === 'text_delta'
+      ) {
+        yield event.delta.text;
+        yieldedAny = true;
+      }
     }
+  } catch (err) {
+    if (yieldedAny) {
+      // Mid-stream error after partial content was already yielded. Falling back to
+      // callLLM here would re-yield the full response and duplicate what the consumer
+      // already has. Log and rethrow so the consumer can surface a recovery prompt.
+      logger.warn('LLM stream errored after partial content; rethrowing (no fallback)', {
+        error: err instanceof Error ? err.message : String(err),
+      });
+      throw err;
+    }
+    // Pre-stream / first-chunk error. callLLM has retry + OpenRouter fallback wired in,
+    // so the safe path is to retry buffered. Yield the full buffered text as one chunk.
+    logger.warn('LLM stream errored before first chunk; falling back to buffered callLLM', {
+      error: err instanceof Error ? err.message : String(err),
+    });
+    const result = await callLLM(options);
+    yield result.text;
   }
 }
 
