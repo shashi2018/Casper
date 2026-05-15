@@ -37,11 +37,16 @@ class DispatchResult:
 
 
 class Dispatcher:
-    def __init__(self, registry: SkillRegistry, router, memory, conversations):
+    def __init__(self, registry: SkillRegistry, router, memory, conversations,
+                 memory_store=None):
         self.registry = registry
         self.router = router
         self.memory = memory
         self.conversations = conversations
+        # memory_store is the named-memory store (skills/memory_store.py).
+        # Optional so tests that build a Dispatcher without one keep working;
+        # production wires it in main.py.
+        self.memory_store = memory_store
 
     # -------------------- /ask --------------------
 
@@ -123,11 +128,39 @@ class Dispatcher:
 
     # -------------------- internal --------------------
 
+    def _populate_named_memories(self, skill, query: str, ctx: SkillContext) -> None:
+        """Populate ctx.named_memories with the per-skill slice of durable
+        memory. memory_admin is the only skill we deliberately skip — it
+        reads the store directly via search_all (scope bypass).
+        """
+        if self.memory_store is None or skill.name == "memory_admin":
+            ctx.named_memories = []
+            return
+        try:
+            ctx.named_memories = self.memory_store.retrieve_for_skill(
+                skill.name, query, max_results=5,
+            )
+        except Exception:
+            # Logging only counts/names, never content — see HARD RULES in plan.
+            log.exception("named-memory retrieve failed for skill=%s", skill.name)
+            ctx.named_memories = []
+        else:
+            log.info(
+                "named-memory injected: skill=%s count=%d",
+                skill.name, len(ctx.named_memories),
+            )
+
     def _run(self, skill, query: str, ctx: SkillContext,
              latency_router_ms: int) -> DispatchResult:
+        # Populate per-skill memory slice. Must happen BEFORE system_prompt
+        # is rendered — skills embed ctx.named_memories into their prompts.
+        self._populate_named_memories(skill, query, ctx)
+
         # Build the FULL system prompt. The skill's own system_prompt() is
         # the bounded, skill-specific portion; HARD_RULES is appended here
         # and the skill must use the resulting string verbatim.
+        # Memories are inside skill.system_prompt(ctx); HARD_RULES is
+        # appended AFTER, so a stored preference can never override a rule.
         system = skill.system_prompt(ctx) + "\n\n" + HARD_RULES
 
         # Defensive check: a misbehaving skill could override system_prompt

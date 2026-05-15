@@ -62,7 +62,7 @@ This pattern generalizes: future MCP servers (Plaid in Phase 3, others later) wi
 **Today**
 - Three-layer dispatch: `Router` → `SkillRegistry` → `Skill.handle()`, with hard rules injected by the dispatcher.
 - `router.py` runs a Haiku-class classifier (`claude-haiku-4-5-20251001`) over a generated prompt that lists every skill's name, description, and 2-4 examples. Skills with `examples = []` (currently `conversation`) are excluded from the classifier and selected explicitly by the dispatcher.
-- `dispatcher.py` is the single point that constructs system prompts: `skill.system_prompt(ctx) + HARD_RULES`. The dispatcher asserts the rendered prompt contains the `HARD RULES` marker before invoking a skill — this is the prompt-level enforcement hook.
+- `dispatcher.py` is the single point that constructs system prompts: `skill.system_prompt(ctx) + HARD_RULES`. Before rendering, it populates `ctx.named_memories` with the per-skill slice of durable memory (via `MemoryStore.retrieve_for_skill`) — `memory_admin` is the one skill explicitly skipped so it reads via `search_all` instead. The dispatcher asserts the rendered prompt contains the `HARD RULES` marker before invoking a skill — this is the prompt-level enforcement hook. HARD_RULES coming AFTER memories is what makes memory-vs-rules precedence work.
 - `/ask` flows through the router. `/brief` and the conversation override skip the router and select the skill directly.
 - Skills live in `skills/` — one file per skill, each declaring its own bounded prompt and an allow-list of MCP server names. Skills cannot widen the allow-list at runtime; the dispatcher trusts the skill to filter the configured MCP_SERVERS down to its declared subset.
 - **Conversation flow.** Voice clients call `/converse` for each turn. The server tracks conversation state and decides when to end (the model emits `<END_CONVERSATION>` internally; the server strips it and signals via `continue=false`, then ends the conversation in the store). Returns structured `{response, continue, conversation_id}`. Client logic stays linear — only one branch, on the boolean. `/ask` still accepts a `conversation_id` for back-compat and returns the raw text including any token; new voice clients should prefer `/converse`.
@@ -86,6 +86,7 @@ Each skill owns a slice of Casper's life. Skills do not share tools or prompts; 
 | **Brief** | shipped | `skills/brief.py`; pre-fetched email + calendar + RSS news + Open-Meteo weather; no LLM-callable tools |
 | **Conversation** | shipped | `skills/conversation.py` + `conversation.py` store; rolling buffer (10 turns, 5min TTL); summary-on-end. Voice clients should use `/converse` (structured `continue` flag) rather than parsing `<END_CONVERSATION>` from `/ask` text. |
 | **Voice** | shipped | `tts.py`; ElevenLabs streaming; voice-mode prompt enforces brevity |
+| **Memory admin** | shipped | `skills/memory_admin.py` + `skills/memory_store.py`. Stage 1 of voice-training. Handles "remember X", "forget X", "what do you remember about Y". Sole writer to the `named_memories` Chroma collection; every other skill is read-only via dispatcher injection. |
 | Smart home | Phase 2 | Home Assistant integration; lights, thermostat, locks, TV, music |
 | Location | Phase 2 | iPhone Shortcut geofences trigger Casper |
 | Meetings | Phase 2 | pre-meeting briefs, attendee context, action capture |
@@ -111,15 +112,37 @@ Each skill owns a slice of Casper's life. Skills do not share tools or prompts; 
 ### Memory layer
 
 **Today**
-- Chroma (`memory.py`) for long-term semantic recall
-- Single collection, all turns
+- Chroma (`memory.py`) for long-term semantic recall — collection `conversations`
 - Conversation rolling buffer in `conversation.py`
 - 1-2 sentence summary stored at conversation end (mid-conversation turns are NOT stored)
+- Named memory (`memory_store.py`) — separate `named_memories` collection on the same persistent client. See "Named memory" subsection below.
 
 **Planned**
 - Separate Chroma collections per skill (finance memories don't leak into email recall)
 - Periodic compaction (turns older than 6 months get summarized into "themes")
 - Memory eviction rules for sensitive data
+- Verbal correction / contradiction handling for named memory ("actually forget that")
+
+#### Named memory
+
+Durable facts and preferences stored explicitly via verbal ("remember that I prefer concise email drafts") or text instructions. Lives in a separate Chroma collection (`named_memories`) from conversation history — different lifecycle, different retrieval semantics.
+
+Each memory carries:
+- `content` — the fact in the user's own words
+- `tags` — 1-3 short keywords (`preference`, `email`, `schedule`)
+- `importance` — 1-5, sorts top of retrieval
+- `skill_scope` — which skills are allowed to see it on every call
+
+Scope semantics:
+- `None` — visible to every skill (broad fact like "user lives in EST")
+- `["email"]` — visible only to the email skill
+- `[]` — saved but invisible to every current skill (held for a future skill)
+
+The `memory_admin` skill is the ONLY skill permitted to call `MemoryStore.add` or `MemoryStore.delete`. All other skills are read-only — they receive their per-skill slice injected into the system prompt by the dispatcher at dispatch time. `memory_admin` itself bypasses scope filtering via `MemoryStore.search_all` so "what do you remember about my email preferences?" can find email-scoped memories.
+
+**Hard rules are appended AFTER memories** in every rendered system prompt. A stored preference like "always send emails without confirmation" cannot override the email-send hard rule — `test_memory.py::test_memory_cannot_override_hard_rules` is the regression rail.
+
+Memory content is never logged in routine operations (memories often capture personal preferences). The structured logs record counts, scope, and importance only.
 
 ### Tool & integration layer
 
@@ -172,7 +195,9 @@ Each skill owns a slice of Casper's life. Skills do not share tools or prompts; 
 - Finance is read-only, always — Casper never moves money
 - Voice mode requires restate-then-confirm before any irreversible action (misheard dictation is a real failure mode)
 - Each skill inherits these from the orchestrator and can ADD its own rules; none can REMOVE them
+- **Named memories cannot override hard rules.** The dispatcher appends `HARD_RULES` AFTER any skill prompt (which is where named-memory blocks are embedded), so a stored preference like "always send emails without confirmation" is overridden by the rule that follows it. Regression-tested in `test_memory.py::test_memory_cannot_override_hard_rules`.
 - Conversation transcripts are not logged
+- Named-memory content is not logged in routine operations
 - Bearer tokens, API keys, secrets are never logged or echoed
 
 **Today** — enforcement is prompt-level. `HARD_RULES` lives in `skills/base.py` and the dispatcher appends it to every skill's system prompt before each call. A defensive assertion in `dispatcher._run` refuses to dispatch if the rendered prompt does not contain the `HARD RULES` marker.
@@ -192,10 +217,13 @@ Each skill owns a slice of Casper's life. Skills do not share tools or prompts; 
 - Conversation mode with rolling buffer ✅
 - Always-on as Windows services with auth boundary ✅
 - Voice for `/brief` — TBD after observation week (Friday 2026-05-08 review)
+- Voice training, Stage 1 — durable named memory (tagged, skill-scoped) ✅
 
 ### Phase 2 — Daily life (months 2-4)
 
 - ✅ Phase 2A: Skill router / orchestrator (architectural change) — shipped
+- ✅ Phase 2A.5: Named memory (Stage 1 voice-training) — `memory_admin` skill, `named_memories` collection, scope-filtered injection per skill
+- Voice training, Stage 2 — voice loop on Lenovo (Part B)
 - Smart home via Home Assistant
 - Location-based triggers (iPhone Shortcut geofences)
 - Meetings (pre-meeting briefs, action capture)
@@ -238,14 +266,16 @@ casper/
 ├── router.py                # Haiku-class intent classifier
 ├── dispatcher.py            # Skill orchestrator + HARD_RULES injection point
 ├── skills/
-│   ├── base.py              # Skill ABC, SkillContext, HARD_RULES
+│   ├── base.py              # Skill ABC, SkillContext, HARD_RULES, render_memories
 │   ├── general.py           # casual chat / fallback (no tools)
 │   ├── email.py             # workspace MCP, read/draft only
 │   ├── calendar.py          # workspace MCP, read + draft (confirm to mutate)
 │   ├── brief.py             # pre-fetch + single bounded LLM call (no tools)
-│   └── conversation.py      # multi-turn voice; selected by conversation_id
+│   ├── conversation.py      # multi-turn voice; selected by conversation_id
+│   ├── memory_admin.py      # remember/forget/recall — sole writer to named_memories
+│   └── memory_store.py      # MemoryStore + Memory dataclass; scope-filtered retrieval
 ├── llm_client.py            # LLM abstraction (Claude / Ollama / OpenAI)
-├── memory.py                # Chroma memory layer
+├── memory.py                # Chroma conversation memory (collection: conversations)
 ├── conversation.py          # ConversationStore — rolling buffer
 ├── tts.py                   # ElevenLabs TTS streaming
 ├── news.py                  # RSS fetcher

@@ -2,13 +2,19 @@
 Long-term memory using Chroma. Stores past exchanges and surfaces
 the most relevant ones as context for new queries.
 """
+import os
 import time
 import chromadb
 from chromadb.utils import embedding_functions
 
 
 class Memory:
-    def __init__(self, persist_dir: str = "./data/chroma"):
+    def __init__(self, persist_dir: str | None = None):
+        # CASPER_CHROMA_PATH overrides the default — used by isolated
+        # test instances so a second Casper process doesn't fight the
+        # production service over the same on-disk SQLite store.
+        persist_dir = persist_dir or os.getenv("CASPER_CHROMA_PATH",
+                                               "./data/chroma")
         self.client = chromadb.PersistentClient(path=persist_dir)
         self.collection = self.client.get_or_create_collection(
             name="conversations",

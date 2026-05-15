@@ -47,7 +47,8 @@ HOP_BY_HOP = {"host", "authorization", "content-length", "connection",
 
 # Top-level paths routed to Casper instead of workspace_mcp. /brief is
 # deliberately NOT in this set — see module docstring.
-CASPER_PATHS = {"ask", "speak", "health", "conversation", "converse"}
+CASPER_PATHS = {"ask", "speak", "health", "conversation", "converse",
+                "memory"}
 
 app = FastAPI(title="Casper MCP Auth Proxy")
 log.info("startup: upstream=%s casper=%s", UPSTREAM, CASPER_UPSTREAM)

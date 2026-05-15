@@ -13,6 +13,7 @@ from skills.base import (
     Skill,
     SkillContext,
     VOICE_MODE_INSTRUCTIONS,
+    render_memories,
 )
 
 # The dispatcher's MCP_SERVERS list may name the workspace server as
@@ -70,6 +71,9 @@ class EmailSkill(Skill):
         ]
         if ctx.voice_mode:
             parts.append(VOICE_MODE_INSTRUCTIONS)
+        mem = render_memories(ctx.named_memories)
+        if mem:
+            parts.append(mem)
         return "\n\n".join(parts)
 
     def handle(self, query: str, ctx: SkillContext, system: str) -> str:

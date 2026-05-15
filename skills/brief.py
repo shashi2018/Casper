@@ -21,7 +21,7 @@ import httpx
 import logging_config
 import news
 import weather
-from skills.base import CASPER_PERSONA, Skill, SkillContext
+from skills.base import CASPER_PERSONA, Skill, SkillContext, render_memories
 
 log = logging_config.setup("casper.brief", "casper.log")
 
@@ -373,11 +373,15 @@ class BriefSkill(Skill):
         return []
 
     def system_prompt(self, ctx: SkillContext) -> str:
-        return (
-            f"{CASPER_PERSONA}\n\n"
-            f"Today is {ctx.today}.\n\n"
-            f"{_BRIEF_SYSTEM_TAIL}"
-        )
+        parts = [
+            CASPER_PERSONA,
+            f"Today is {ctx.today}.",
+            _BRIEF_SYSTEM_TAIL,
+        ]
+        mem = render_memories(ctx.named_memories)
+        if mem:
+            parts.append(mem)
+        return "\n\n".join(parts)
 
     def handle(self, query: str, ctx: SkillContext, system: str) -> str:
         fmt = ctx.brief_format if ctx.brief_format in ("short", "long") else "short"

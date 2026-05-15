@@ -91,6 +91,24 @@ class SkillContext:
     conversation_turns: list = field(default_factory=list)
     today: str = ""  # human-readable date, set by dispatcher
     brief_format: str = "short"  # only meaningful for the brief skill
+    # Durable named memories the dispatcher selected for this skill+query
+    # (memory_admin gets [] and reads the store directly via search_all).
+    named_memories: list = field(default_factory=list)
+
+
+def render_memories(memories: list) -> str:
+    """Render a list of Memory objects as a system-prompt block.
+
+    Returns an empty string when there are no memories so callers can
+    unconditionally concatenate. Never emits the literal "HARD RULES"
+    marker — the dispatcher uses that string for an integrity check
+    (see Dispatcher._run)."""
+    if not memories:
+        return ""
+    lines = ["Relevant facts and preferences about the user:"]
+    for m in memories:
+        lines.append(f"- {m.content}")
+    return "\n".join(lines)
 
 
 class Skill(ABC):

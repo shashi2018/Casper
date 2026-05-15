@@ -10,6 +10,7 @@ from skills.base import (
     Skill,
     SkillContext,
     VOICE_MODE_INSTRUCTIONS,
+    render_memories,
 )
 
 
@@ -34,6 +35,9 @@ class GeneralSkill(Skill):
         parts = [CASPER_PERSONA, f"Today is {ctx.today}."]
         if ctx.voice_mode:
             parts.append(VOICE_MODE_INSTRUCTIONS)
+        mem = render_memories(ctx.named_memories)
+        if mem:
+            parts.append(mem)
         return "\n\n".join(parts)
 
     def mcp_servers(self, ctx: SkillContext) -> list:

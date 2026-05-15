@@ -23,6 +23,8 @@ from skills.calendar import CalendarSkill
 from skills.conversation import ConversationSkill
 from skills.email import EmailSkill
 from skills.general import GeneralSkill
+from skills.memory_admin import MemoryAdminSkill
+from skills.memory_store import MemoryStore
 from tts import stream_speech
 
 log = logging_config.setup("casper", "casper.log")
@@ -30,6 +32,9 @@ log = logging_config.setup("casper", "casper.log")
 app = FastAPI(title="Casper")
 llm = get_client()
 memory = Memory()
+# Named-memory store shares the same persistent Chroma client as the
+# conversation memory — separate collection, single connection.
+memory_store = MemoryStore(memory.client)
 conversations = ConversationStore()
 log.info("startup: provider=%s mcp_servers=%s", type(llm).__name__, "")
 
@@ -63,12 +68,16 @@ def _build_registry() -> SkillRegistry:
     reg.register(CalendarSkill(llm, MCP_SERVERS))
     reg.register(BriefSkill(llm))
     reg.register(ConversationSkill(llm, conversations))
+    # memory_admin gets a reference to the registry itself so it can
+    # build its scope-classification prompt from the current skill set.
+    reg.register(MemoryAdminSkill(llm, memory_store, reg))
     return reg
 
 
 registry = _build_registry()
 router = Router(registry, llm)
-dispatcher = Dispatcher(registry, router, memory, conversations)
+dispatcher = Dispatcher(registry, router, memory, conversations,
+                        memory_store=memory_store)
 log.info(
     "skills registered: %s; router_model=%s",
     registry.names(), ROUTER_MODEL,
@@ -95,6 +104,21 @@ class ConverseRequest(BaseModel):
     text: str
     conversation_id: str = Field(..., min_length=1)
     user_id: str = "default"
+
+
+class MemoryAddRequest(BaseModel):
+    content: str = Field(..., min_length=1)
+    tags: list[str] = Field(default_factory=list)
+    importance: int = Field(default=1, ge=1, le=5)
+    # skill_scope=None  → visible to all skills
+    # skill_scope=[]    → scoped to no current skill (held for later)
+    # skill_scope=[...] → visible only to listed skills
+    skill_scope: list[str] | None = None
+
+
+class MemorySearchRequest(BaseModel):
+    query: str = Field(..., min_length=1)
+    max_results: int = Field(default=5, ge=1, le=20)
 
 
 @app.post("/ask")
@@ -282,6 +306,106 @@ def conversation_end(req: ConversationEndRequest):
         req.conversation_id, turn_count, summary_stored, duration_ms,
     )
     return {"ok": True}
+
+
+@app.post("/memory/add")
+def memory_add(req: MemoryAddRequest):
+    """Store a durable named memory directly (non-verbal admin path).
+
+    The verbal path is /ask → memory_admin skill, which routes through
+    the LLM intent parser. This endpoint is for CLI/scripted admin and
+    is the same call the skill makes under the hood.
+    """
+    try:
+        mem_id = memory_store.add(
+            content=req.content,
+            tags=req.tags,
+            importance=req.importance,
+            skill_scope=req.skill_scope,
+        )
+    except Exception as e:
+        log.exception("memory add failed")
+        return JSONResponse(
+            status_code=500,
+            content={"error": "memory add failed", "detail": str(e)},
+        )
+    # Log counts/scope only — never the content (HARD RULE).
+    log.info(
+        "memory added via api: id=%s scope=%s importance=%d tag_count=%d",
+        mem_id,
+        "*" if req.skill_scope is None else ",".join(req.skill_scope) or "(none)",
+        req.importance, len(req.tags),
+    )
+    return {"memory_id": mem_id}
+
+
+@app.get("/memory/list")
+def memory_list():
+    """List all durable memories, sorted by importance then recency.
+
+    Returns content — these are by definition things the user wanted
+    surfaced, so the privacy-of-content rule does not apply to the
+    authenticated caller.
+    """
+    items = memory_store.list_all()
+    return {
+        "memories": [
+            {
+                "id": m.id,
+                "content": m.content,
+                "tags": m.tags,
+                "importance": m.importance,
+                "created_at": m.created_at,
+                "skill_scope": m.skill_scope,
+            }
+            for m in items
+        ],
+    }
+
+
+@app.delete("/memory/{memory_id}")
+def memory_delete(memory_id: str):
+    try:
+        memory_store.delete(memory_id)
+    except Exception as e:
+        log.exception("memory delete failed: id=%s", memory_id)
+        return JSONResponse(
+            status_code=500,
+            content={"error": "memory delete failed", "detail": str(e)},
+        )
+    log.info("memory deleted via api: id=%s", memory_id)
+    return {"ok": True}
+
+
+@app.post("/memory/search")
+def memory_search(req: MemorySearchRequest, skill: str | None = None):
+    """Search memories. With ?skill=NAME, applies scope filtering as
+    that skill would see it. Without ?skill, returns scope-agnostic
+    matches (the same path memory_admin uses).
+    """
+    if skill:
+        if skill not in registry.skills:
+            return JSONResponse(
+                status_code=400,
+                content={"error": f"unknown skill: {skill}"},
+            )
+        items = memory_store.retrieve_for_skill(
+            skill, req.query, max_results=req.max_results,
+        )
+    else:
+        items = memory_store.search_all(req.query, max_results=req.max_results)
+    return {
+        "memories": [
+            {
+                "id": m.id,
+                "content": m.content,
+                "tags": m.tags,
+                "importance": m.importance,
+                "skill_scope": m.skill_scope,
+            }
+            for m in items
+        ],
+    }
 
 
 @app.get("/brief")

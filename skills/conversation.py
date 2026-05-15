@@ -14,6 +14,7 @@ from skills.base import (
     Skill,
     SkillContext,
     VOICE_MODE_INSTRUCTIONS,
+    render_memories,
 )
 
 
@@ -40,6 +41,9 @@ class ConversationSkill(Skill):
         # Conversation rules always apply when this skill is selected —
         # END_CONVERSATION matters whether the client is voice or text.
         parts.append(CONVERSATION_INSTRUCTIONS)
+        mem = render_memories(ctx.named_memories)
+        if mem:
+            parts.append(mem)
         return "\n\n".join(parts)
 
     def handle(self, query: str, ctx: SkillContext, system: str) -> str:
