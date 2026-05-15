@@ -1,0 +1,154 @@
+"""Dispatcher — orchestrates router + skill registry for /ask and /brief.
+
+Responsibilities:
+1. Decide which skill runs (conversation override > router > skill).
+2. Populate ctx (today, memory recall, conversation turns).
+3. Build the FULL system prompt (skill prompt + HARD_RULES) and verify
+   the hard rules are present before dispatching.
+4. Persist memory after non-conversation /ask turns.
+5. Surface structured timing back to the HTTP layer.
+
+The dispatcher is the only place that constructs system prompts. Skills
+must use the system string handed to them — they cannot strip out
+HARD_RULES.
+"""
+import time
+from dataclasses import dataclass
+from datetime import datetime
+
+import logging_config
+from skills.base import HARD_RULES, SkillContext, SkillRegistry
+
+log = logging_config.setup("casper.dispatcher", "casper.log")
+
+
+class ConversationExpired(Exception):
+    """Raised when an /ask carries a conversation_id that no longer exists.
+
+    main.py converts this to HTTP 404 to preserve pre-refactor behavior."""
+
+
+@dataclass
+class DispatchResult:
+    text: str
+    intent: str
+    latency_router_ms: int
+    latency_skill_ms: int
+
+
+class Dispatcher:
+    def __init__(self, registry: SkillRegistry, router, memory, conversations):
+        self.registry = registry
+        self.router = router
+        self.memory = memory
+        self.conversations = conversations
+
+    # -------------------- /ask --------------------
+
+    def handle_ask(self, query: str, ctx: SkillContext) -> DispatchResult:
+        ctx.today = ctx.today or datetime.now().strftime("%A, %B %d, %Y")
+
+        # Conversation override: same internal path that /converse uses.
+        # handle_conversation raises ConversationExpired if the id is
+        # unknown — main.py turns that into a 404 for /ask callers.
+        if ctx.conversation_id:
+            return self.handle_conversation(query, ctx)
+
+        # Standard route: memory recall, classify, dispatch.
+        ctx.memory_turns = self.memory.recall(query, user_id=ctx.user_id, k=3)
+
+        router_started = time.monotonic()
+        skill_name = self.router.classify(query)
+        latency_router_ms = int((time.monotonic() - router_started) * 1000)
+
+        skill = self.registry.get(skill_name)
+        if skill is None:
+            log.warning("router returned %r which is not registered; using general", skill_name)
+            skill = self.registry.get("general")
+            skill_name = "general"
+
+        result = self._run(
+            skill, query, ctx,
+            latency_router_ms=latency_router_ms,
+        )
+
+        # Long-term memory persistence (non-conversation only — matches
+        # pre-refactor behavior). Brief skill is dispatched via handle_brief
+        # so this branch only runs for routed /ask.
+        try:
+            self.memory.remember(query, result.text, user_id=ctx.user_id)
+        except Exception:
+            log.exception("memory.remember failed (non-fatal)")
+
+        return result
+
+    # -------------------- conversation --------------------
+
+    def handle_conversation(self, query: str, ctx: SkillContext) -> DispatchResult:
+        """Run a single conversation turn.
+
+        Caller must set ``ctx.conversation_id``. Raises ConversationExpired
+        if the id is unknown or has been evicted by the store's TTL.
+        Populates ``ctx.conversation_turns`` and ``ctx.memory_turns``,
+        then dispatches the conversation skill.
+
+        Returns the raw response — including the ``<END_CONVERSATION>``
+        token if the model emitted it. Callers decide whether to surface
+        the token (``/ask`` does, for back-compat) or strip and signal it
+        out of band (``/converse``). Callers that decide to end the
+        conversation (e.g. /converse on token detection) are responsible
+        for calling conversations.end() afterward; that method is
+        idempotent.
+        """
+        ctx.today = ctx.today or datetime.now().strftime("%A, %B %d, %Y")
+        conv = self.conversations.get(ctx.conversation_id)
+        if conv is None:
+            raise ConversationExpired(ctx.conversation_id)
+        ctx.conversation_turns = list(conv.turns)
+        ctx.memory_turns = self.memory.recall(query, user_id=ctx.user_id, k=3)
+        skill = self.registry.get("conversation")
+        assert skill is not None, "conversation skill missing from registry"
+        return self._run(skill, query, ctx, latency_router_ms=0)
+
+    # -------------------- /brief --------------------
+
+    def handle_brief(self, fmt: str, ctx: SkillContext) -> DispatchResult:
+        ctx.today = ctx.today or datetime.now().strftime("%A, %B %d, %Y")
+        ctx.brief_format = fmt
+        ctx.memory_turns = []  # brief does not use long-term recall
+
+        skill = self.registry.get("brief")
+        assert skill is not None, "brief skill missing from registry"
+        return self._run(skill, "", ctx, latency_router_ms=0)
+
+    # -------------------- internal --------------------
+
+    def _run(self, skill, query: str, ctx: SkillContext,
+             latency_router_ms: int) -> DispatchResult:
+        # Build the FULL system prompt. The skill's own system_prompt() is
+        # the bounded, skill-specific portion; HARD_RULES is appended here
+        # and the skill must use the resulting string verbatim.
+        system = skill.system_prompt(ctx) + "\n\n" + HARD_RULES
+
+        # Defensive check: a misbehaving skill could override system_prompt
+        # to omit something we'd then concatenate weirdly. The simpler
+        # invariant is just: the rendered prompt MUST contain "HARD RULES".
+        if "HARD RULES" not in system:
+            log.critical(
+                "dispatch refused: HARD RULES marker missing from system "
+                "prompt for skill=%s", skill.name,
+            )
+            raise RuntimeError(
+                f"hard rules missing from rendered system prompt for {skill.name}"
+            )
+
+        skill_started = time.monotonic()
+        text = skill.handle(query, ctx, system)
+        latency_skill_ms = int((time.monotonic() - skill_started) * 1000)
+
+        return DispatchResult(
+            text=text,
+            intent=skill.name,
+            latency_router_ms=latency_router_ms,
+            latency_skill_ms=latency_skill_ms,
+        )
