@@ -165,7 +165,13 @@ def main() -> None:
         play_cue=_make_play_cue(CUE_DIR, TTS_CACHE_DIR),
     )
 
-    hotkey = HotkeyListener(hotkey=cfg.hotkey, on_pressed=orch.on_hotkey)
+    # Hotkey callback must not block the keyboard library's event thread —
+    # a full turn (record/STT/converse/TTS) would freeze further hotkeys
+    # for 5-10s. Offload to a daemon thread, same as the wake-word path.
+    def _on_hotkey_pressed() -> None:
+        threading.Thread(target=orch.on_hotkey, daemon=True).start()
+
+    hotkey = HotkeyListener(hotkey=cfg.hotkey, on_pressed=_on_hotkey_pressed)
     backend = hotkey.start()
     log.info("hotkey backend: %s", backend or "DISABLED")
 

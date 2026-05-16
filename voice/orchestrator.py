@@ -54,16 +54,25 @@ class Orchestrator:
             if self.state.state is not State.ASLEEP:
                 self.state.handle(Event.SLEEP_REQUESTED)
             return  # wake noise ignored while sleeping
+        was_responding = self.state.state is State.RESPONDING
         self.state.handle(Event.WAKE)
         if self.state.state is State.LISTENING:
+            if was_responding:
+                # Barge-in: cancel the in-flight TTS so the previous turn's
+                # play() unblocks and exits. The state machine ignores the
+                # stale TTS_DONE event that thread emits afterwards.
+                self._tts.cancel()
             self._run_turn()
 
     def on_hotkey(self) -> None:
         # Hotkey wakes from sleep regardless of timer
         if self._sleep.is_asleep():
             self._sleep.wake()
+        was_responding = self.state.state is State.RESPONDING
         self.state.handle(Event.HOTKEY_PRESSED)
         if self.state.state is State.LISTENING:
+            if was_responding:
+                self._tts.cancel()  # PTT barge-in
             self._run_turn()
 
     def on_sleep_expired(self) -> None:

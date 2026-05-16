@@ -35,7 +35,7 @@ def test_load_config_defaults(monkeypatch):
     assert cfg.wake_threshold_during_playback == 0.7
     assert cfg.silence_ms == 800
     assert cfg.max_utterance_s == 15
-    assert cfg.stt_timeout_s == 3
+    assert cfg.stt_timeout_s == 8
     assert cfg.api_timeout_s == 10
     assert cfg.hotkey == "ctrl+shift+space"
     assert cfg.sleep_default_s == 1800  # 30 min
