@@ -24,10 +24,21 @@ class VoiceConfig:
 
 
 def _float_in_unit(name: str, raw: str) -> float:
-    v = float(raw)
+    try:
+        v = float(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be a float in [0, 1]; got {raw!r}")
     if not 0.0 <= v <= 1.0:
         raise ValueError(f"{name} must be in [0, 1]; got {v}")
     return v
+
+
+def _int_env(name: str, default: str) -> int:
+    raw = os.getenv(name, default)
+    try:
+        return int(raw)
+    except ValueError:
+        raise ValueError(f"{name} must be an integer; got {raw!r}")
 
 
 def load_config() -> VoiceConfig:
@@ -41,12 +52,12 @@ def load_config() -> VoiceConfig:
         wake_threshold_during_playback=_float_in_unit(
             "VOICE_WAKE_THRESHOLD_DURING_PLAYBACK", wtp_raw
         ),
-        silence_ms=int(os.getenv("VOICE_SILENCE_MS", "800")),
-        max_utterance_s=int(os.getenv("VOICE_MAX_UTTERANCE_S", "15")),
-        stt_timeout_s=int(os.getenv("VOICE_STT_TIMEOUT_S", "3")),
-        api_timeout_s=int(os.getenv("VOICE_API_TIMEOUT_S", "10")),
+        silence_ms=_int_env("VOICE_SILENCE_MS", "800"),
+        max_utterance_s=_int_env("VOICE_MAX_UTTERANCE_S", "15"),
+        stt_timeout_s=_int_env("VOICE_STT_TIMEOUT_S", "3"),
+        api_timeout_s=_int_env("VOICE_API_TIMEOUT_S", "10"),
         hotkey=os.getenv("VOICE_HOTKEY", "ctrl+shift+space"),
-        sleep_default_s=int(os.getenv("VOICE_SLEEP_DEFAULT_S", "1800")),
-        conversation_ttl_s=int(os.getenv("VOICE_CONVERSATION_TTL_S", "300")),
+        sleep_default_s=_int_env("VOICE_SLEEP_DEFAULT_S", "1800"),
+        conversation_ttl_s=_int_env("VOICE_CONVERSATION_TTL_S", "300"),
         mcp_proxy_token=os.getenv("MCP_PROXY_TOKEN") or None,
     )

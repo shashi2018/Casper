@@ -4,7 +4,7 @@ These are direct-import unit tests (NOT the project's usual HTTP black-box
 style), matching the documented exception in tests/test_memory.py test 9:
 config has no HTTP surface, so direct-import is the only sensible coverage.
 """
-import os
+import dataclasses
 
 import pytest
 
@@ -66,6 +66,24 @@ def test_load_config_rejects_bad_threshold(monkeypatch):
         load_config()
 
 
+def test_load_config_rejects_bad_threshold_during_playback(monkeypatch):
+    monkeypatch.setenv("VOICE_WAKE_THRESHOLD_DURING_PLAYBACK", "1.5")
+    with pytest.raises(ValueError, match="VOICE_WAKE_THRESHOLD_DURING_PLAYBACK"):
+        load_config()
+
+
+def test_load_config_rejects_non_numeric_threshold(monkeypatch):
+    monkeypatch.setenv("VOICE_WAKE_THRESHOLD", "yes")
+    with pytest.raises(ValueError, match="VOICE_WAKE_THRESHOLD"):
+        load_config()
+
+
+def test_load_config_rejects_non_numeric_int_env(monkeypatch):
+    monkeypatch.setenv("VOICE_SILENCE_MS", "lots")
+    with pytest.raises(ValueError, match="VOICE_SILENCE_MS"):
+        load_config()
+
+
 def test_voice_config_is_frozen():
     cfg = VoiceConfig(
         api_url="http://x",
@@ -81,5 +99,5 @@ def test_voice_config_is_frozen():
         conversation_ttl_s=300,
         mcp_proxy_token=None,
     )
-    with pytest.raises(Exception):  # dataclass frozen=True raises FrozenInstanceError
+    with pytest.raises(dataclasses.FrozenInstanceError):
         cfg.api_url = "mutated"  # type: ignore[misc]
