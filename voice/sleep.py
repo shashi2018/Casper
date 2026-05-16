@@ -17,6 +17,11 @@ _NUMBER_WORDS = {
     "fifteen": 15, "twenty": 20, "thirty": 30, "forty-five": 45, "sixty": 60,
 }
 
+_SLEEP_VERB_RE = re.compile(r"\b(sleep|go to sleep|mute)\b")
+_DURATION_RE = re.compile(
+    r"\bfor\s+([0-9]+|[a-z\-]+)\s+(minute|minutes|min|mins|hour|hours|hr|hrs)\b"
+)
+
 
 @dataclass(frozen=True)
 class SleepIntent:
@@ -31,14 +36,11 @@ def parse_sleep_intent(text: str) -> SleepIntent | None:
 
     # Require the verb to appear as a whole word: matches "sleep", "go to sleep",
     # "mute", "mute yourself"; rejects "sleeper agent".
-    if not re.search(r"\b(sleep|go to sleep|mute)\b", t):
+    if not _SLEEP_VERB_RE.search(t):
         return None
 
     # Look for an optional "for <N> <unit>" tail.
-    m = re.search(
-        r"\bfor\s+([0-9]+|[a-z\-]+)\s+(minute|minutes|min|mins|hour|hours|hr|hrs)\b",
-        t,
-    )
+    m = _DURATION_RE.search(t)
     if not m:
         return SleepIntent(duration_s=None)
 
@@ -48,8 +50,13 @@ def parse_sleep_intent(text: str) -> SleepIntent | None:
     elif raw_n in _NUMBER_WORDS:
         n = _NUMBER_WORDS[raw_n]
     else:
-        # Unknown number word — treat as no-duration to be safe.
-        return SleepIntent(duration_s=None)
+        # Unknown number word — don't recognize this as a sleep intent at
+        # all. Returning SleepIntent(duration_s=None) would default-sleep,
+        # which surprises users on STT misrecognitions ("foobar minutes").
+        return None
+
+    if n <= 0:
+        return None
 
     multiplier = 3600 if unit.startswith("hour") or unit.startswith("hr") else 60
     return SleepIntent(duration_s=n * multiplier)

@@ -3,7 +3,7 @@
 Injected clock so timer behavior is deterministic. Covers:
 - enter/exit sleep
 - timer expiry exits sleep
-- PTT-from-sleep exits regardless of timer
+- wake() forces exit regardless of timer
 - intent parser grammar (positive + negative cases)
 """
 from voice.sleep import SleepController, SleepIntent, parse_sleep_intent
@@ -34,6 +34,19 @@ def test_parse_intent_no_match():
     assert parse_sleep_intent("what's on my calendar") is None
     assert parse_sleep_intent("sleeper agent activate") is None  # word boundary
     assert parse_sleep_intent("") is None
+
+
+def test_parse_intent_unknown_number_word_returns_none():
+    # STT garbage like "foobar minutes" should NOT be recognized as sleep —
+    # otherwise the user gets a surprise default-30-min mute.
+    assert parse_sleep_intent("sleep for foobar minutes") is None
+    assert parse_sleep_intent("go to sleep for asdf hours") is None
+
+
+def test_parse_intent_zero_duration_returns_none():
+    # Don't enter a zero-duration sleep that self-clears immediately.
+    assert parse_sleep_intent("sleep for 0 minutes") is None
+    assert parse_sleep_intent("sleep for 0 hours") is None
 
 
 # -- controller --
