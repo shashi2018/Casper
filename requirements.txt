@@ -13,3 +13,4 @@ sounddevice>=0.4.6
 numpy>=1.26.0
 keyboard>=0.13.5
 pynput>=1.7.6
+miniaudio>=1.59

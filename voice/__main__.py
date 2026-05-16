@@ -1,0 +1,204 @@
+"""casper-voice service entrypoint — wires real components and runs forever."""
+import logging
+import os
+import signal
+import sys
+import threading
+import time
+import wave
+from pathlib import Path
+
+import httpx
+
+import logging_config
+from voice.audio import AudioFrame
+from voice.config import load_config
+from voice.converse import ConverseClient
+from voice.firstrun import ensure_tts_assets
+from voice.hotkey import HotkeyListener
+from voice.mic import MicCapture, make_sounddevice_source
+from voice.orchestrator import Orchestrator
+from voice.recorder import Recorder
+from voice.sleep import SleepController
+from voice.state import State
+from voice.stt import STTClient
+from voice.tts import TTSPlayer, synthesize
+from voice.wake import WakeListener
+
+log = logging_config.setup("casper.voice", "casper-voice.log")
+
+CUE_DIR = Path(__file__).parent / "sounds"
+TTS_CACHE_DIR = Path(__file__).parent / "sounds" / "cache"
+WAKE_MODEL_NAME = os.getenv("VOICE_WAKE_MODEL", "hey_jarvis")
+
+
+def _play_wav_file(path: Path) -> None:
+    """Synchronous WAV playback via sounddevice."""
+    import sounddevice as sd
+    import numpy as np
+    with wave.open(str(path), "rb") as wf:
+        sr = wf.getframerate()
+        raw = wf.readframes(wf.getnframes())
+    samples = np.frombuffer(raw, dtype=np.int16)
+    sd.play(samples, samplerate=sr)
+    sd.wait()
+
+
+class _SounddeviceMp3Sink:
+    """AudioSink for MP3 chunks. Decodes via miniaudio + plays via sounddevice."""
+    def __init__(self):
+        self._cancelled = False
+
+    def play(self, audio: bytes) -> None:
+        import miniaudio
+        import sounddevice as sd
+        import numpy as np
+        decoded = miniaudio.decode(
+            audio,
+            output_format=miniaudio.SampleFormat.SIGNED16,
+            nchannels=1,
+            sample_rate=22050,
+        )
+        samples = np.frombuffer(decoded.samples, dtype=np.int16)
+        sd.play(samples, samplerate=decoded.sample_rate, blocking=True)
+
+    def cancel(self) -> None:
+        import sounddevice as sd
+        sd.stop()
+        self._cancelled = True
+
+
+def _play_mp3_file(path: Path) -> None:
+    sink = _SounddeviceMp3Sink()
+    sink.play(path.read_bytes())
+
+
+def _make_play_cue(cue_dir: Path, tts_cache_dir: Path):
+    wav_cues = {p.stem for p in cue_dir.glob("*.wav")}
+
+    def play(name: str) -> None:
+        try:
+            if name in wav_cues:
+                _play_wav_file(cue_dir / f"{name}.wav")
+            else:
+                _play_mp3_file(tts_cache_dir / f"{name}.mp3")
+        except Exception:
+            log.exception("cue %s failed", name)
+
+    return play
+
+
+class _SubscribingFrameSource:
+    """Adapter: MicCapture pushes frames; Recorder pulls.
+
+    Maintains a small FIFO of frames captured while Recorder is consuming.
+    """
+    def __init__(self, mic: MicCapture):
+        import queue
+        self._queue: queue.Queue = queue.Queue(maxsize=200)
+        self._sub_id = None
+        self._mic = mic
+
+    def _enqueue(self, frame: AudioFrame) -> None:
+        try:
+            self._queue.put_nowait(frame)
+        except Exception:
+            pass  # drop on full
+
+    def read(self) -> AudioFrame:
+        # Lazy-subscribe; Recorder.record() calls read() in a tight loop.
+        if self._sub_id is None:
+            self._sub_id = self._mic.subscribe(self._enqueue)
+        try:
+            return self._queue.get(timeout=2)
+        except Exception:
+            import numpy as np
+            return AudioFrame(samples=np.zeros(480, dtype=np.int16), sample_rate=16000)
+
+
+def main() -> None:
+    cfg = load_config()
+    log.info("casper-voice starting; api=%s mic=%s hotkey=%s",
+             cfg.api_url, cfg.mic_device or "default", cfg.hotkey)
+
+    ensure_tts_assets(out_dir=TTS_CACHE_DIR, synth=synthesize)
+    _play_wav_file(CUE_DIR / "boot.wav")
+
+    http = httpx.Client(base_url=cfg.api_url, timeout=cfg.api_timeout_s)
+    converse = ConverseClient(
+        http=http,
+        bearer=cfg.mcp_proxy_token,
+        conversation_ttl_s=cfg.conversation_ttl_s,
+    )
+
+    elevenlabs_http = httpx.Client(base_url="https://api.elevenlabs.io", timeout=cfg.stt_timeout_s)
+    api_key = os.getenv("ELEVENLABS_API_KEY")
+    if not api_key:
+        log.error("ELEVENLABS_API_KEY not set; cannot start")
+        sys.exit(1)
+    stt = STTClient(http=elevenlabs_http, api_key=api_key, timeout_s=cfg.stt_timeout_s)
+
+    sink = _SounddeviceMp3Sink()
+    tts = TTSPlayer(sink=sink)
+
+    sleep_ctrl = SleepController(default_duration_s=cfg.sleep_default_s)
+
+    mic_source = make_sounddevice_source(cfg.mic_device)
+    mic = MicCapture(source=mic_source)
+
+    recorder_source = _SubscribingFrameSource(mic)
+    recorder = Recorder(source=recorder_source, silence_ms=cfg.silence_ms, max_utterance_s=cfg.max_utterance_s)
+
+    wake = WakeListener(
+        model_name=WAKE_MODEL_NAME,
+        threshold=cfg.wake_threshold,
+        threshold_during_playback=cfg.wake_threshold_during_playback,
+    )
+
+    orch = Orchestrator(
+        recorder=recorder,
+        stt=stt,
+        converse=converse,
+        tts=tts,
+        sleep=sleep_ctrl,
+        synthesize=synthesize,
+        play_cue=_make_play_cue(CUE_DIR, TTS_CACHE_DIR),
+    )
+
+    hotkey = HotkeyListener(hotkey=cfg.hotkey, on_pressed=orch.on_hotkey)
+    backend = hotkey.start()
+    log.info("hotkey backend: %s", backend or "DISABLED")
+
+    def on_mic_frame(frame: AudioFrame) -> None:
+        wake.set_playing(orch.state.state is State.RESPONDING)
+        if wake.process(frame):
+            threading.Thread(target=orch.on_wake, daemon=True).start()
+
+    mic.subscribe(on_mic_frame)
+    mic.start()
+
+    def sleep_pump() -> None:
+        while not orch.should_stop():
+            if not sleep_ctrl.is_asleep():
+                orch.on_sleep_expired()
+            time.sleep(1)
+
+    threading.Thread(target=sleep_pump, daemon=True).start()
+
+    def shutdown(signum, frame):
+        log.info("shutdown signal %s", signum)
+        orch.request_stop()
+        mic.stop()
+        hotkey.stop()
+        sys.exit(0)
+
+    signal.signal(signal.SIGINT, shutdown)
+    signal.signal(signal.SIGTERM, shutdown)
+
+    log.info("casper-voice ready")
+    while not orch.should_stop():
+        time.sleep(0.2)
+
+
+if __name__ == "__main__":
+    main()
