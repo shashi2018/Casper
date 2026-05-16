@@ -178,9 +178,15 @@ def main() -> None:
     mic.start()
 
     def sleep_pump() -> None:
+        # Emit SLEEP_EXPIRED only on the asleep -> awake edge, not every
+        # tick we're awake. (State machine has no IDLE,SLEEP_EXPIRED
+        # transition today so the no-op was harmless, but it's a footgun.)
+        was_asleep = False
         while not orch.should_stop():
-            if not sleep_ctrl.is_asleep():
+            is_asleep = sleep_ctrl.is_asleep()
+            if was_asleep and not is_asleep:
                 orch.on_sleep_expired()
+            was_asleep = is_asleep
             time.sleep(1)
 
     threading.Thread(target=sleep_pump, daemon=True).start()
