@@ -9,7 +9,6 @@ frames sequentially and check the return of process().
 """
 import logging
 
-import numpy as np
 from openwakeword.model import Model
 
 from voice.audio import AudioFrame
@@ -43,4 +42,8 @@ class WakeListener:
         scores = self._model.predict(frame.samples)
         score = float(scores.get(self._model_name, 0.0))
         threshold = self._threshold_during_playback if self._playing else self._threshold
-        return score >= threshold
+        fired = score >= threshold
+        if fired:
+            log.debug("wake fired (score=%.3f, threshold=%.3f, playing=%s)",
+                      score, threshold, self._playing)
+        return fired
