@@ -55,6 +55,13 @@ $Services = @(
         Exe         = $CFD
         Args        = "tunnel --config `"$CFD_CONFIG`" run casper-mcp"
         Env         = @{}
+    },
+    @{
+        Name        = 'CasperVoice'
+        Description = 'Casper hands-free voice loop on the Lenovo'
+        Exe         = $VENV_PY
+        Args        = '-m voice'
+        Env         = @{}
     }
 )
 

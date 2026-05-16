@@ -161,11 +161,12 @@ Memory content is never logged in routine operations (memories often capture per
 ### Process layer
 
 **Today**
-- 4 Windows services via NSSM:
+- 5 Windows services via NSSM:
   - `Casper` (uvicorn `:8000`)
   - `CasperMCP` (workspace_mcp `:8002`)
   - `CasperProxy` (auth proxy `:8001`)
   - `CasperTunnel` (cloudflared)
+  - `CasperVoice` (voice loop) on the Lenovo, no port — owns mic + speakers, posts to :8000
 - All auto-start, restart on crash (5s delay, 10s throttle)
 - Running on Lenovo laptop (i7-5600U, 12GB RAM)
 
@@ -223,7 +224,7 @@ Memory content is never logged in routine operations (memories often capture per
 
 - ✅ Phase 2A: Skill router / orchestrator (architectural change) — shipped
 - ✅ Phase 2A.5: Named memory (Stage 1 voice-training) — `memory_admin` skill, `named_memories` collection, scope-filtered injection per skill
-- Voice training, Stage 2 — voice loop on Lenovo (Part B)
+- ✅ Phase 2A.6: Voice training, Stage 2 — hands-free voice loop on Lenovo (`casper-voice` service, openWakeWord + ElevenLabs STT/TTS, /converse client)
 - Smart home via Home Assistant
 - Location-based triggers (iPhone Shortcut geofences)
 - Meetings (pre-meeting briefs, action capture)
