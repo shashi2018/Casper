@@ -41,20 +41,26 @@ def _feed(listener: WakeListener, frames: list[AudioFrame]) -> bool:
 
 
 def test_wake_positive_fires():
+    # Load the fixture FIRST so pytest.skip fires before WakeListener tries
+    # to instantiate the openWakeWord Model (which would fail noisily if the
+    # ONNX file isn't present, masking the real "fixtures missing" signal).
+    frames = _load_fixture("wake_positive.wav")
     listener = WakeListener(model_name="hey_jarvis", threshold=0.5, threshold_during_playback=0.7)
-    fired = _feed(listener, _load_fixture("wake_positive.wav"))
+    fired = _feed(listener, frames)
     assert fired, "expected 'hey jarvis' fixture to trigger the wake word"
 
 
 def test_wake_negative_speech_does_not_fire():
+    frames = _load_fixture("wake_negative_speech.wav")
     listener = WakeListener(model_name="hey_jarvis", threshold=0.5, threshold_during_playback=0.7)
-    fired = _feed(listener, _load_fixture("wake_negative_speech.wav"))
+    fired = _feed(listener, frames)
     assert not fired, "unrelated speech should not trigger the wake word"
 
 
 def test_wake_negative_silence_does_not_fire():
+    frames = _load_fixture("wake_negative_silence.wav")
     listener = WakeListener(model_name="hey_jarvis", threshold=0.5, threshold_during_playback=0.7)
-    fired = _feed(listener, _load_fixture("wake_negative_silence.wav"))
+    fired = _feed(listener, frames)
     assert not fired, "silence should not trigger the wake word"
 
 
