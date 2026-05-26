@@ -9,6 +9,9 @@ import wave
 from pathlib import Path
 
 import httpx
+from dotenv import load_dotenv
+
+load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 import logging_config
 from voice.audio import AudioFrame
@@ -44,33 +47,43 @@ def _play_wav_file(path: Path) -> None:
     sd.wait()
 
 
-class _SounddeviceMp3Sink:
-    """AudioSink for MP3 chunks. Decodes via miniaudio + plays via sounddevice."""
+class _SounddevicePCMSink:
+    """AudioSink for raw 16-bit signed LE mono PCM chunks at 22050 Hz.
+
+    Holds one sounddevice.RawOutputStream open across chunks for gap-free
+    playback. The stream is torn down on cancel() and lazily reopened on
+    the next play().
+    """
     def __init__(self):
-        self._cancelled = False
+        import sounddevice as sd
+        from voice.elevenlabs_shared import SAMPLE_RATE
+        self._sd = sd
+        self._sr = SAMPLE_RATE
+        self._stream = None
 
     def play(self, audio: bytes) -> None:
-        import miniaudio
-        import sounddevice as sd
-        import numpy as np
-        decoded = miniaudio.decode(
-            audio,
-            output_format=miniaudio.SampleFormat.SIGNED16,
-            nchannels=1,
-            sample_rate=22050,
-        )
-        samples = np.frombuffer(decoded.samples, dtype=np.int16)
-        sd.play(samples, samplerate=decoded.sample_rate, blocking=True)
+        if self._stream is None:
+            self._stream = self._sd.RawOutputStream(
+                samplerate=self._sr, channels=1, dtype="int16",
+            )
+            self._stream.start()
+        self._stream.write(audio)
 
     def cancel(self) -> None:
-        import sounddevice as sd
-        sd.stop()
-        self._cancelled = True
+        if self._stream is not None:
+            try:
+                self._stream.abort()
+                self._stream.close()
+            finally:
+                self._stream = None
 
 
-def _play_mp3_file(path: Path) -> None:
-    sink = _SounddeviceMp3Sink()
-    sink.play(path.read_bytes())
+def _play_pcm_file(path: Path) -> None:
+    import sounddevice as sd
+    import numpy as np
+    from voice.elevenlabs_shared import SAMPLE_RATE
+    samples = np.frombuffer(path.read_bytes(), dtype=np.int16)
+    sd.play(samples, samplerate=SAMPLE_RATE, blocking=True)
 
 
 def _make_play_cue(cue_dir: Path, tts_cache_dir: Path):
@@ -81,7 +94,7 @@ def _make_play_cue(cue_dir: Path, tts_cache_dir: Path):
             if name in wav_cues:
                 _play_wav_file(cue_dir / f"{name}.wav")
             else:
-                _play_mp3_file(tts_cache_dir / f"{name}.mp3")
+                _play_pcm_file(tts_cache_dir / f"{name}.pcm")
         except Exception:
             log.exception("cue %s failed", name)
 
@@ -138,7 +151,7 @@ def main() -> None:
         sys.exit(1)
     stt = STTClient(http=elevenlabs_http, api_key=api_key, timeout_s=cfg.stt_timeout_s)
 
-    sink = _SounddeviceMp3Sink()
+    sink = _SounddevicePCMSink()
     tts = TTSPlayer(sink=sink)
 
     sleep_ctrl = SleepController(default_duration_s=cfg.sleep_default_s)
@@ -213,4 +226,11 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    # Required on Windows: a dependency in the import chain (openwakeword
+    # / onnxruntime / ...) uses multiprocessing with the 'spawn' start
+    # method, which re-imports this module in each child. Without this
+    # call the child re-runs main(), grabs the same mic and audio
+    # devices, and silently crashes the process tree.
+    import multiprocessing
+    multiprocessing.freeze_support()
     main()

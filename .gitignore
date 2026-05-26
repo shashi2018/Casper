@@ -7,3 +7,4 @@ logs/
 .env
 google_oauth.json
 voice_sample.mp3
+voice/sounds/cache/

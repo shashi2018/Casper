@@ -23,19 +23,20 @@ TTS_CUES: dict[str, str] = {
 Synth = Callable[[str], Iterable[bytes]]
 
 
-def ensure_tts_assets(*, out_dir: Path, synth: Synth) -> None:
-    """Render any missing cue to {out_dir}/{name}.mp3.
+def ensure_tts_assets(*, out_dir: Path, synth: Synth, ext: str = ".pcm") -> None:
+    """Render any missing cue to {out_dir}/{name}{ext}.
 
-    Writes to {name}.mp3.tmp then atomically renames so a synth failure
+    Writes to {name}{ext}.tmp then atomically renames so a synth failure
     mid-stream doesn't leave a partial file that the size>0 skip guard
     would mistake for a complete render.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
+    tmp_ext = ext + ".tmp"
     for name, text in TTS_CUES.items():
-        path = out_dir / f"{name}.mp3"
+        path = out_dir / f"{name}{ext}"
         if path.exists() and path.stat().st_size > 0:
             continue
-        tmp = path.with_suffix(".mp3.tmp")
+        tmp = path.with_suffix(tmp_ext)
         log.info("rendering %s", path.name)
         try:
             with open(tmp, "wb") as f:

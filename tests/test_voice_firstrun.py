@@ -13,13 +13,13 @@ def test_renders_missing_files(tmp_path):
 
     ensure_tts_assets(out_dir=tmp_path, synth=synth_stub)
     for name in TTS_CUES:
-        assert (tmp_path / f"{name}.mp3").exists()
+        assert (tmp_path / f"{name}.pcm").exists()
     assert len(calls) == len(TTS_CUES)
 
 
 def test_skips_existing_files(tmp_path):
     for name in TTS_CUES:
-        (tmp_path / f"{name}.mp3").write_bytes(b"already here")
+        (tmp_path / f"{name}.pcm").write_bytes(b"already here")
 
     calls = []
     def synth_stub(text: str):
@@ -42,9 +42,9 @@ def test_partial_synth_failure_does_not_leave_complete_file(tmp_path):
     with pytest.raises(RuntimeError):
         ensure_tts_assets(out_dir=tmp_path, synth=flaky_synth)
 
-    target_path = tmp_path / f"{target_name}.mp3"
+    target_path = tmp_path / f"{target_name}.pcm"
     assert not target_path.exists(), "partial file must not appear as completed"
-    tmp_leftover = tmp_path / f"{target_name}.mp3.tmp"
+    tmp_leftover = tmp_path / f"{target_name}.pcm.tmp"
     assert not tmp_leftover.exists(), "temp file must be cleaned up on error"
 
 
@@ -53,7 +53,7 @@ def test_partial_existing_renders_only_missing(tmp_path):
     for name in TTS_CUES:
         if name == target:
             continue
-        (tmp_path / f"{name}.mp3").write_bytes(b"already here")
+        (tmp_path / f"{name}.pcm").write_bytes(b"already here")
 
     calls = []
     def synth_stub(text: str):
