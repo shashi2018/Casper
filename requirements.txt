@@ -14,3 +14,10 @@ numpy>=1.26.0
 keyboard>=0.13.5
 pynput>=1.7.6
 miniaudio>=1.59
+# Windows lacks the IANA tz database; tzdata gives ZoneInfo a backing
+# store for HOME_TIMEZONE (used by the calendar proactive trigger).
+tzdata>=2024.1
+# Google Calendar API for the proactive meeting-context trigger (uses
+# OAuth credentials workspace_mcp already manages).
+google-api-python-client>=2.0.0
+google-auth>=2.0.0
