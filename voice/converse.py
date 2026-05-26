@@ -47,13 +47,14 @@ class ConverseClient:
         self._last_turn_at: float = 0.0
 
     def send(self, message: str) -> ConverseResult:
-        body: dict = {"message": message}
-        if self._conversation_id and self._clock() - self._last_turn_at <= self._ttl_s:
-            body["conversation_id"] = self._conversation_id
-
         headers = {}
         if self._bearer:
             headers["Authorization"] = f"Bearer {self._bearer}"
+
+        if not self._conversation_id or self._clock() - self._last_turn_at > self._ttl_s:
+            self._conversation_id = self._start_conversation(headers)
+
+        body = {"text": message, "conversation_id": self._conversation_id}
 
         try:
             resp = self._http.post("/converse", json=body, headers=headers)
@@ -68,13 +69,33 @@ class ConverseClient:
             raise ConverseError(f"unexpected status: {resp.status_code}")
 
         data = resp.json()
-        self._conversation_id = data["conversation_id"]
-        self._last_turn_at = self._clock()
-        return ConverseResult(
+        continue_ = bool(data["continue"])
+        result = ConverseResult(
             text=data["response"],
-            continue_=bool(data["continue"]),
+            continue_=continue_,
             conversation_id=data["conversation_id"],
         )
+
+        if not continue_:
+            self._conversation_id = None
+            self._last_turn_at = 0.0
+        else:
+            self._last_turn_at = self._clock()
+
+        return result
+
+    def _start_conversation(self, headers: dict) -> str:
+        try:
+            resp = self._http.post("/conversation/start", headers=headers)
+        except httpx.HTTPError as e:
+            raise ConverseError(f"transport error starting conversation: {e}") from e
+        if resp.status_code in (401, 403):
+            raise AuthFailure(f"auth failed starting conversation: {resp.status_code}")
+        if resp.status_code >= 500:
+            raise ConverseError(f"server error starting conversation: {resp.status_code}")
+        if resp.status_code != 200:
+            raise ConverseError(f"unexpected status starting conversation: {resp.status_code}")
+        return resp.json()["conversation_id"]
 
     def reset(self) -> None:
         """Forget the current conversation_id (used on error recovery)."""
