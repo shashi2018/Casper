@@ -73,20 +73,41 @@ This pattern generalizes: future MCP servers (Plaid in Phase 3, others later) wi
 - Migration to `mcp-client-2025-11-20` beta and adoption of structural enforcement: intercept `tool_use` blocks before they execute and block sends/mutations there, not only via prompt
 - Per-skill model selection (e.g., "lights on" doesn't need Sonnet)
 
+### Proactive layer
+
+Casper has two modes of operation:
+
+- **Reactive.** User calls `/ask`, `/brief`, or `/converse`; Casper responds. This is everything that existed before Stage 2 Part A.
+- **Proactive.** `scheduler.py` runs each skill's `check()` method on its declared cadence (`check_interval_seconds`). Skills surface `ProactiveCheck` items; `notify/router.py` routes them via Pushover (urgent — taps the user on the shoulder) or the in-memory queue (quiet — surfaces on the next reactive turn).
+
+Two-channel routing is policy, not declaration: triggers declare urgency, the router picks the channel. That keeps "quiet hours" or other policy in one place when we add it.
+
+The queue is persisted to disk (`./data/notifications_queue.json`) so a Casper restart doesn't lose anything queued. It's drained at the top of `handle_ask` and `handle_conversation` and prepended to the response as a "While you were away…" preamble. `handle_brief` is deliberately NOT drained — `/brief` is its own structure.
+
+Hard rules still apply: a proactive trigger can say "you should reply to Sarah" but cannot draft and send the reply. Every fired trigger MUST have a `dedupe_key` (per-event-per-day for recurring items) so the same observation doesn't fire on every scheduler tick.
+
+What's currently proactive:
+
+- **Calendar meeting context.** Fires 10 min before each event today, delivers via Pushover. Dedupe: `meeting-{event_id}-{date}`. Event fetching uses the Google Calendar API directly with the OAuth credentials workspace_mcp already manages — no LLM call on each tick.
+
+What's deferred to Part B:
+
+- VIP-sender email alerts; keyword email alerts; keyword calendar alerts; EOD summary (new scheduled skill); inferred / Casper-decided triggers (Stage 3+, may never build); quiet-hours policy.
+
 ### Skill layer — the domains
 
 Each skill owns a slice of Casper's life. Skills do not share tools or prompts; they share only the LLM abstraction, memory access (scoped), and the hard rules layer.
 
-| Skill | Status | Notes |
-| --- | --- | --- |
-| **Personal info** | shipped | memory recall via Chroma + `memory.py` |
-| **General** | shipped | `skills/general.py`; casual chat fallback, no tools |
-| **Email** | shipped | `skills/email.py`; workspace_mcp; read/search/draft. Send only via explicit confirm. ≤10 msgs/18h, ≤4 tool calls. |
-| **Calendar** | shipped | `skills/calendar.py`; workspace_mcp; read/suggest/draft. Mutate only via explicit confirm. ≤4 tool calls. |
-| **Brief** | shipped | `skills/brief.py`; pre-fetched email + calendar + RSS news + Open-Meteo weather; no LLM-callable tools |
-| **Conversation** | shipped | `skills/conversation.py` + `conversation.py` store; rolling buffer (10 turns, 5min TTL); summary-on-end. Voice clients should use `/converse` (structured `continue` flag) rather than parsing `<END_CONVERSATION>` from `/ask` text. |
-| **Voice** | shipped | `tts.py`; ElevenLabs streaming; voice-mode prompt enforces brevity |
-| **Memory admin** | shipped | `skills/memory_admin.py` + `skills/memory_store.py`. Stage 1 of voice-training. Handles "remember X", "forget X", "what do you remember about Y". Sole writer to the `named_memories` Chroma collection; every other skill is read-only via dispatcher injection. |
+| Skill | Status | Proactive? | Notes |
+| --- | --- | --- | --- |
+| **Personal info** | shipped | no | memory recall via Chroma + `memory.py` |
+| **General** | shipped | no | `skills/general.py`; casual chat fallback, no tools |
+| **Email** | shipped | no (Part B) | `skills/email.py`; workspace_mcp; read/search/draft. Send only via explicit confirm. ≤10 msgs/18h, ≤4 tool calls. |
+| **Calendar** | shipped | **yes** | `skills/calendar.py`; workspace_mcp; read/suggest/draft. Mutate only via explicit confirm. ≤4 tool calls. Proactive: fires 10 min before each event (`check_interval_seconds=60`). |
+| **Brief** | shipped | no | `skills/brief.py`; pre-fetched email + calendar + RSS news + Open-Meteo weather; no LLM-callable tools. NOT drained by the proactive queue — `/brief` output is unchanged regardless of queue state. |
+| **Conversation** | shipped | no | `skills/conversation.py` + `conversation.py` store; rolling buffer (10 turns, 5min TTL); summary-on-end. Voice clients should use `/converse` (structured `continue` flag) rather than parsing `<END_CONVERSATION>` from `/ask` text. |
+| **Voice** | shipped | no | `tts.py`; ElevenLabs streaming; voice-mode prompt enforces brevity |
+| **Memory admin** | shipped | no | `skills/memory_admin.py` + `skills/memory_store.py`. Stage 1 of voice-training. Handles "remember X", "forget X", "what do you remember about Y". Sole writer to the `named_memories` Chroma collection; every other skill is read-only via dispatcher injection. |
 | Smart home | Phase 2 | Home Assistant integration; lights, thermostat, locks, TV, music |
 | Location | Phase 2 | iPhone Shortcut geofences trigger Casper |
 | Meetings | Phase 2 | pre-meeting briefs, attendee context, action capture |
@@ -225,6 +246,8 @@ Memory content is never logged in routine operations (memories often capture per
 - ✅ Phase 2A: Skill router / orchestrator (architectural change) — shipped
 - ✅ Phase 2A.5: Named memory (Stage 1 voice-training) — `memory_admin` skill, `named_memories` collection, scope-filtered injection per skill
 - ✅ Phase 2A.6: Voice training, Stage 2 — hands-free voice loop on Lenovo (`casper-voice` service, openWakeWord + ElevenLabs STT/TTS, /converse client)
+- ✅ Phase 2A.7: Proactive layer, Part A — scheduler + dual-channel delivery (Pushover urgent / queue quiet) + first trigger (calendar meeting context 10 min out)
+- Phase 2A.8: Proactive layer, Part B — VIP-sender + keyword email alerts, keyword calendar alerts, EOD summary, quiet-hours policy
 - Smart home via Home Assistant
 - Location-based triggers (iPhone Shortcut geofences)
 - Meetings (pre-meeting briefs, action capture)

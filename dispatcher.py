@@ -38,7 +38,7 @@ class DispatchResult:
 
 class Dispatcher:
     def __init__(self, registry: SkillRegistry, router, memory, conversations,
-                 memory_store=None):
+                 memory_store=None, notification_queue=None):
         self.registry = registry
         self.router = router
         self.memory = memory
@@ -47,6 +47,11 @@ class Dispatcher:
         # Optional so tests that build a Dispatcher without one keep working;
         # production wires it in main.py.
         self.memory_store = memory_store
+        # Proactive layer: queued non-urgent notifications are surfaced
+        # by prepending a "while you were away..." preamble to /ask and
+        # /converse responses. NOT drained on /brief — brief has its own
+        # structure. Optional so existing tests work without one.
+        self.notification_queue = notification_queue
 
     # -------------------- /ask --------------------
 
@@ -56,8 +61,14 @@ class Dispatcher:
         # Conversation override: same internal path that /converse uses.
         # handle_conversation raises ConversationExpired if the id is
         # unknown — main.py turns that into a 404 for /ask callers.
+        # Queue drain happens INSIDE handle_conversation so it isn't
+        # double-applied here.
         if ctx.conversation_id:
             return self.handle_conversation(query, ctx)
+
+        # Drain the proactive queue BEFORE the skill runs (spec: prepend
+        # "while you were away..." to /ask responses, not /brief).
+        preamble = self._drain_preamble(ctx)
 
         # Standard route: memory recall, classify, dispatch.
         ctx.memory_turns = self.memory.recall(query, user_id=ctx.user_id, k=3)
@@ -79,13 +90,15 @@ class Dispatcher:
 
         # Long-term memory persistence (non-conversation only — matches
         # pre-refactor behavior). Brief skill is dispatched via handle_brief
-        # so this branch only runs for routed /ask.
+        # so this branch only runs for routed /ask. Remember the skill's
+        # response, NOT the preamble — the preamble is queued-trigger
+        # content, not the assistant's own answer.
         try:
             self.memory.remember(query, result.text, user_id=ctx.user_id)
         except Exception:
             log.exception("memory.remember failed (non-fatal)")
 
-        return result
+        return self._with_preamble(result, preamble)
 
     # -------------------- conversation --------------------
 
@@ -106,14 +119,19 @@ class Dispatcher:
         idempotent.
         """
         ctx.today = ctx.today or datetime.now().strftime("%A, %B %d, %Y")
+        # Validate conversation BEFORE draining — an expired conversation
+        # surfaces a 404 in main.py, and we don't want to silently lose
+        # queued items on that error path.
         conv = self.conversations.get(ctx.conversation_id)
         if conv is None:
             raise ConversationExpired(ctx.conversation_id)
+        preamble = self._drain_preamble(ctx)
         ctx.conversation_turns = list(conv.turns)
         ctx.memory_turns = self.memory.recall(query, user_id=ctx.user_id, k=3)
         skill = self.registry.get("conversation")
         assert skill is not None, "conversation skill missing from registry"
-        return self._run(skill, query, ctx, latency_router_ms=0)
+        result = self._run(skill, query, ctx, latency_router_ms=0)
+        return self._with_preamble(result, preamble)
 
     # -------------------- /brief --------------------
 
@@ -127,6 +145,40 @@ class Dispatcher:
         return self._run(skill, "", ctx, latency_router_ms=0)
 
     # -------------------- internal --------------------
+
+    def _drain_preamble(self, ctx: SkillContext) -> str:
+        """Drain pending proactive notifications and format a preamble.
+
+        Voice mode collapses to a single sentence (titles joined) so TTS
+        doesn't read out bullet markers. Non-voice gets a markdown-style
+        block separated from the response by a blank line.
+
+        Returns "" if no queue, no items, or both.
+        """
+        if self.notification_queue is None:
+            return ""
+        items = self.notification_queue.drain()
+        if not items:
+            return ""
+        if ctx.voice_mode:
+            joined = "; ".join(i.title for i in items)
+            return f"While you were away: {joined}. "
+        lines = ["While you were away:"]
+        for item in items:
+            lines.append(f"- {item.title}: {item.message}")
+        lines.append("")
+        return "\n".join(lines) + "\n"
+
+    def _with_preamble(self, result: DispatchResult, preamble: str) -> DispatchResult:
+        """Return result with preamble prepended to its text; no-op if empty."""
+        if not preamble:
+            return result
+        return DispatchResult(
+            text=preamble + result.text,
+            intent=result.intent,
+            latency_router_ms=result.latency_router_ms,
+            latency_skill_ms=result.latency_skill_ms,
+        )
 
     def _populate_named_memories(self, skill, query: str, ctx: SkillContext) -> None:
         """Populate ctx.named_memories with the per-skill slice of durable

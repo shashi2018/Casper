@@ -5,17 +5,27 @@ Run: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
 import os
 import time
 import traceback
+from contextlib import asynccontextmanager
+from pathlib import Path
 
+from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse, StreamingResponse
 from pydantic import BaseModel, Field
+
+# Load .env before anything else reads env vars (PUSHOVER_*, MCP urls,
+# etc.). The voice service uncovered that .env wasn't loaded anywhere
+# in the app; landing it here means all consumers get the same view.
+load_dotenv(Path(__file__).resolve().parent / ".env")
 
 import logging_config
 from conversation import ConversationStore
 from dispatcher import ConversationExpired, Dispatcher
 from llm_client import get_client
 from memory import Memory
+from notify import NotificationQueue, NotifyRouter, PushoverClient, Urgency
 from router import ROUTER_MODEL, Router
+from scheduler import ProactiveScheduler
 from skills import SkillRegistry
 from skills.base import END_CONVERSATION_TOKEN
 from skills.brief import BriefSkill
@@ -29,13 +39,18 @@ from tts import stream_speech
 
 log = logging_config.setup("casper", "casper.log")
 
-app = FastAPI(title="Casper")
 llm = get_client()
 memory = Memory()
 # Named-memory store shares the same persistent Chroma client as the
 # conversation memory — separate collection, single connection.
 memory_store = MemoryStore(memory.client)
 conversations = ConversationStore()
+# Proactive layer: queue accumulates non-urgent items, router picks
+# channel from declared urgency.
+notification_queue = NotificationQueue()
+notify_router = NotifyRouter(
+    pushover=PushoverClient(), queue=notification_queue,
+)
 log.info("startup: provider=%s mcp_servers=%s", type(llm).__name__, "")
 
 
@@ -76,12 +91,30 @@ def _build_registry() -> SkillRegistry:
 
 registry = _build_registry()
 router = Router(registry, llm)
-dispatcher = Dispatcher(registry, router, memory, conversations,
-                        memory_store=memory_store)
+dispatcher = Dispatcher(
+    registry, router, memory, conversations,
+    memory_store=memory_store,
+    notification_queue=notification_queue,
+)
+scheduler = ProactiveScheduler(registry, notify_router)
 log.info(
     "skills registered: %s; router_model=%s",
     registry.names(), ROUTER_MODEL,
 )
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    started = scheduler.start()
+    log.info("lifespan: scheduler started loops=%d", started)
+    try:
+        yield
+    finally:
+        scheduler.stop()
+        log.info("lifespan: scheduler stopped")
+
+
+app = FastAPI(title="Casper", lifespan=lifespan)
 
 
 class Query(BaseModel):
@@ -119,6 +152,12 @@ class MemoryAddRequest(BaseModel):
 class MemorySearchRequest(BaseModel):
     query: str = Field(..., min_length=1)
     max_results: int = Field(default=5, ge=1, le=20)
+
+
+class NotificationTestRequest(BaseModel):
+    title: str = Field(..., min_length=1, max_length=250)
+    message: str = Field(..., min_length=1, max_length=1024)
+    urgency: str = Field("urgent", pattern="^(urgent|quiet)$")
 
 
 @app.post("/ask")
@@ -406,6 +445,68 @@ def memory_search(req: MemorySearchRequest, skill: str | None = None):
             for m in items
         ],
     }
+
+
+@app.get("/notifications/pending")
+def notifications_pending():
+    """List queued proactive notifications without draining them."""
+    items = notification_queue.peek()
+    now = time.time()
+    return {
+        "count": len(items),
+        "items": [
+            {
+                "id": i.id,
+                "title": i.title,
+                "message": i.message,
+                "source_skill": i.source_skill,
+                "created_at": i.created_at,
+                "age_seconds": int(now - i.created_at),
+            }
+            for i in items
+        ],
+    }
+
+
+@app.post("/notifications/drain")
+def notifications_drain():
+    """Drain and return all queued items. Empties the queue."""
+    items = notification_queue.drain()
+    log.info("notifications drained via api: count=%d", len(items))
+    return {
+        "drained": len(items),
+        "items": [
+            {
+                "id": i.id,
+                "title": i.title,
+                "message": i.message,
+                "source_skill": i.source_skill,
+                "created_at": i.created_at,
+            }
+            for i in items
+        ],
+    }
+
+
+@app.post("/notifications/test")
+def notifications_test(req: NotificationTestRequest):
+    """Manually fire a notification through the router. Test/debug only.
+
+    Behavior matches a real proactive trigger: urgent → Pushover (with
+    queue fallback if Pushover fails), quiet → queue.
+    """
+    urgency = Urgency(req.urgency)
+    log.info(
+        "notifications test received: urgency=%s title_len=%d",
+        req.urgency, len(req.title),
+    )
+    result = notify_router.send(
+        title=req.title,
+        message=req.message,
+        urgency=urgency,
+        source_skill="api_test",
+    )
+    return result
 
 
 @app.get("/brief")
