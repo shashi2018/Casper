@@ -10,3 +10,10 @@ logs/
 google_oauth.json
 voice_sample.mp3
 voice/sounds/cache/
+
+# Live-test scratch artifacts (convention: _*.py for throwaway scripts)
+_*.py
+*.pcm
+test_speak.mp3
+voice_live.*
+oauth_reauth.html

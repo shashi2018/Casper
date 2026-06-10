@@ -55,7 +55,7 @@ def load_config() -> VoiceConfig:
         silence_ms=_int_env("VOICE_SILENCE_MS", "800"),
         max_utterance_s=_int_env("VOICE_MAX_UTTERANCE_S", "15"),
         stt_timeout_s=_int_env("VOICE_STT_TIMEOUT_S", "8"),
-        api_timeout_s=_int_env("VOICE_API_TIMEOUT_S", "10"),
+        api_timeout_s=_int_env("VOICE_API_TIMEOUT_S", "30"),
         hotkey=os.getenv("VOICE_HOTKEY", "ctrl+shift+space"),
         sleep_default_s=_int_env("VOICE_SLEEP_DEFAULT_S", "1800"),
         conversation_ttl_s=_int_env("VOICE_CONVERSATION_TTL_S", "300"),

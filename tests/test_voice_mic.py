@@ -56,6 +56,40 @@ def test_multiple_subscribers_each_receive_each_frame():
     assert len(b) == 2
 
 
+class _ClosableSource:
+    """Callable source that records whether close() was called."""
+    def __init__(self, frames: list[AudioFrame]):
+        self._frames = list(frames)
+        self.closed = False
+
+    def __call__(self) -> AudioFrame | None:
+        return self._frames.pop(0) if self._frames else None
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_stop_closes_source_to_release_device():
+    # A crashed/stopped loop must release the mic so the next launch can
+    # open it; MicCapture.stop() forwards to source.close() when present.
+    source = _ClosableSource([_silence() for _ in range(5)])
+    cap = MicCapture(source=source)
+    cap.start()
+    time.sleep(0.05)
+    cap.stop()
+
+    assert source.closed is True
+
+
+def test_stop_tolerates_source_without_close():
+    # Stub sources (bound methods) have no close(); stop() must not raise.
+    source = _StubSource([_silence()])
+    cap = MicCapture(source=source.read_frame)
+    cap.start()
+    time.sleep(0.05)
+    cap.stop()  # should not raise
+
+
 def test_unsubscribe_stops_delivery():
     received = []
     source = _StubSource([_silence() for _ in range(100)])

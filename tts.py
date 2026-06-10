@@ -17,7 +17,7 @@ from typing import Iterator
 import logging_config
 from voice.elevenlabs_shared import (
     MODEL_ID,
-    OUTPUT_FORMAT,
+    MP3_OUTPUT_FORMAT,
     get_elevenlabs_client,
     resolve_voice_id,
 )
@@ -37,5 +37,5 @@ def stream_speech(text: str) -> Iterator[bytes]:
         voice_id=voice_id,
         text=text,
         model_id=MODEL_ID,
-        output_format=OUTPUT_FORMAT,
+        output_format=MP3_OUTPUT_FORMAT,
     )

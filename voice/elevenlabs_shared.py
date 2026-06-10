@@ -13,11 +13,19 @@ log = logging.getLogger("casper.voice.elevenlabs")
 
 DEFAULT_VOICE_ID = "21m00Tcm4TlvDq8ikWAM"  # Rachel
 MODEL_ID = "eleven_turbo_v2_5"
-# Raw signed-16 LE mono PCM at 22.05kHz. Streamed chunks are directly
-# playable — no decoder needed (MP3 stream chunks aren't self-contained
-# and fail to decode individually).
-OUTPUT_FORMAT = "pcm_22050"
+
+# Two consumers, two formats — do NOT share one constant between them:
+#
+# - Voice loop (local playback): raw signed-16 LE mono PCM. No decoder
+#   needed; the playback sink feeds bytes straight to the audio device.
+#   SAMPLE_RATE MUST equal the rate baked into PCM_OUTPUT_FORMAT or the
+#   audio is pitched/cracked.
+# - /speak HTTP endpoint (consumed by the iOS "Play Sound" action): a
+#   self-describing container. PCM-over-HTTP labelled audio/mpeg is
+#   unplayable, so this path needs real MP3.
+PCM_OUTPUT_FORMAT = "pcm_22050"
 SAMPLE_RATE = 22050
+MP3_OUTPUT_FORMAT = "mp3_44100_128"
 
 _client: ElevenLabs | None = None
 _warned_default_voice = False

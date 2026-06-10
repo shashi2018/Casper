@@ -80,6 +80,19 @@ foreach ($svc in $Services) {
             cmd /c "`"$NSSM`" stop $($svc.Name) confirm" 2>$null | Out-Null
         }
         cmd /c "`"$NSSM`" remove $($svc.Name) confirm" 2>$null | Out-Null
+
+        # Wait for the SCM to FULLY release the service before the install
+        # loop recreates it. Without this poll, a still-pending deletion
+        # makes `nssm install` fail with error 1072 (marked for deletion);
+        # the service then silently never comes back. This race has bitten
+        # us three times (Disabled StartType, stale build, full removal).
+        $deadline = (Get-Date).AddSeconds(30)
+        while (Get-Service -Name $svc.Name -ErrorAction SilentlyContinue) {
+            if ((Get-Date) -gt $deadline) {
+                throw "Service $($svc.Name) still present 30s after remove; SCM stuck. Close services.msc / the Task Manager Services tab (open handles block deletion) and re-run."
+            }
+            Start-Sleep -Milliseconds 500
+        }
         Write-Host "  removed $($svc.Name)"
     }
 }
@@ -122,6 +135,26 @@ foreach ($port in 8000,8001,8002) {
     if ($conn) { Write-Host "  :$port  LISTEN  pid=$($conn.OwningProcess[0])" }
     else       { Write-Host "  :$port  NOT LISTENING" }
 }
+
+Write-Host ""
+Write-Host "==> Verifying every service is installed and set to Automatic"
+$problems = @()
+foreach ($svc in $Services) {
+    $s = Get-Service -Name $svc.Name -ErrorAction SilentlyContinue
+    if (-not $s) {
+        $problems += "MISSING: $($svc.Name)"
+    } elseif ("$($s.StartType)" -ne 'Automatic') {
+        $problems += "NOT AUTOMATIC: $($svc.Name) (StartType=$($s.StartType))"
+    }
+}
+if ($problems.Count -gt 0) {
+    Write-Host ""
+    foreach ($p in $problems) { Write-Host "  !! $p" }
+    # Fail loudly: a missing or Disabled service is exactly the silent
+    # failure mode that left CasperProxy gone without anyone noticing.
+    throw "Service verification FAILED: $($problems -join '; '). Fix before relying on these services."
+}
+Write-Host "  OK - all $($Services.Count) services present and Automatic."
 
 Write-Host ""
 Write-Host "==> Done. Verify with:"

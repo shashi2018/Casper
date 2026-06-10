@@ -36,7 +36,7 @@ def test_load_config_defaults(monkeypatch):
     assert cfg.silence_ms == 800
     assert cfg.max_utterance_s == 15
     assert cfg.stt_timeout_s == 8
-    assert cfg.api_timeout_s == 10
+    assert cfg.api_timeout_s == 30
     assert cfg.hotkey == "ctrl+shift+space"
     assert cfg.sleep_default_s == 1800  # 30 min
     assert cfg.conversation_ttl_s == 300  # 5 min, mirrors server-side TTL
