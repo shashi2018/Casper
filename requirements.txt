@@ -21,3 +21,5 @@ tzdata>=2024.1
 # OAuth credentials workspace_mcp already manages).
 google-api-python-client>=2.0.0
 google-auth>=2.0.0
+# Windows-safe rotating file handler (avoids WinError 32 under NSSM)
+concurrent-log-handler>=0.9.24

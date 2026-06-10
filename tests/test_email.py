@@ -14,10 +14,19 @@ def test_ask_email_returns_response(client, mcp_required):
     text = r.json().get("response", "")
     assert text.strip(), "empty response"
     # Loose vocabulary check: real email summaries mention senders,
-    # subjects, or "inbox" / "unread". An off-route response (e.g.
-    # general skill misclassified) would say "I can't access email".
+    # subjects, inbox-related words, or transaction/notification content.
+    # The negative check catches the definitive off-route failure: general
+    # skill responding "I can't access email". Positive keywords are broad
+    # so the check survives varied LLM phrasing.
     haystack = text.lower()
-    expected_any = ("email", "inbox", "unread", "message", "sender", "subject")
+    assert "can't access email" not in haystack, (
+        f"looks like general skill handled email query: {text!r}"
+    )
+    expected_any = (
+        "email", "inbox", "unread", "message", "sender", "subject",
+        "notification", "alert", "transaction", "bank", "payment",
+        "confirmation", "skipped", "newsletter", "promo",
+    )
     assert any(k in haystack for k in expected_any), (
         f"response doesn't look like an email summary: {text!r}"
     )

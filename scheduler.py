@@ -11,6 +11,11 @@ a configurable window (default 1 hour).
 Cancellation is cooperative — stop() sets a threading.Event the worker
 loops poll between ticks. Threads are daemon, so a hung worker won't
 keep the process alive past main thread exit.
+
+Failure alerting: if a skill's check() raises exceptions on N consecutive
+ticks (_FAILURE_ALERT_THRESHOLD), the scheduler fires one URGENT
+notification via the router. The alert rearms after a successful tick,
+so a second outage produces a second alert.
 """
 import json
 import logging
@@ -19,6 +24,7 @@ import time
 from threading import Event, Thread
 
 from notify.router import NotifyRouter
+from notify.types import Urgency
 from skills.base import Skill as BaseSkill
 from skills.base import SkillRegistry
 
@@ -27,6 +33,7 @@ log = logging.getLogger(__name__)
 DEFAULT_DEDUPE_PATH = "./data/scheduler_dedupe.json"
 DEFAULT_DEDUPE_WINDOW_S = 3600
 DEDUPE_PRUNE_AGE_S = 7 * 86400  # entries older than 7 days are dropped
+_FAILURE_ALERT_THRESHOLD = 5    # consecutive failures before paging
 
 
 class ProactiveScheduler:
@@ -37,11 +44,13 @@ class ProactiveScheduler:
         *,
         dedupe_path: str = DEFAULT_DEDUPE_PATH,
         dedupe_window_s: int = DEFAULT_DEDUPE_WINDOW_S,
+        startup_delay_s: float = 2.0,
     ):
         self.registry = registry
         self.router = notify_router
         self.dedupe_path = dedupe_path
         self.dedupe_window_s = dedupe_window_s
+        self._startup_delay_s = startup_delay_s
         self._stop = Event()
         self._threads: list[Thread] = []
         self._dedupe: dict[str, float] = self._load_dedupe()
@@ -79,12 +88,14 @@ class ProactiveScheduler:
             "scheduler loop starting: skill=%s interval_s=%d",
             skill.name, interval,
         )
-        # Initial sleep: avoid every skill firing at startup before logs
-        # settle and main is fully constructed.
-        self._stop.wait(2.0)
+        self._stop.wait(self._startup_delay_s)
+        consecutive_failures = 0
+        alerted = False
         while not self._stop.is_set():
             try:
                 checks = skill.check()
+                consecutive_failures = 0
+                alerted = False
                 for c in checks:
                     if self._should_fire(c.dedupe_key):
                         self.router.send(
@@ -100,10 +111,22 @@ class ProactiveScheduler:
                             skill.name, c.dedupe_key[:32],
                         )
             except Exception:
-                # Don't let one skill's bug kill the loop; just log and retry.
                 log.exception(
                     "scheduler check failed: skill=%s", skill.name,
                 )
+                consecutive_failures += 1
+                if consecutive_failures >= _FAILURE_ALERT_THRESHOLD and not alerted:
+                    self.router.send(
+                        title=f"Casper: {skill.name} failing",
+                        message=(
+                            f"{skill.name} check has failed {consecutive_failures} times "
+                            f"in a row. Possible cause: Google auth or service issue. "
+                            f"Casper itself is running."
+                        ),
+                        urgency=Urgency.URGENT,
+                        source_skill="scheduler",
+                    )
+                    alerted = True
             self._stop.wait(interval)
         log.info("scheduler loop exiting: skill=%s", skill.name)
 
