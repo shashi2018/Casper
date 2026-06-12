@@ -4,9 +4,14 @@ Both libraries are passed in as binders so unit tests can simulate
 permission errors without admin elevation.
 """
 import logging
+import os
+import threading
+import time
 from typing import Callable
 
 log = logging.getLogger("casper.voice.hotkey")
+
+_DEBUG = os.getenv("VOICE_DEBUG_WAKE", "0") == "1"
 
 Binder = Callable[[str, Callable[[], None]], Callable[[], None]]
 
@@ -64,23 +69,48 @@ class HotkeyListener:
         on_pressed: Callable[[], None],
         primary_binder: Binder = _bind_with_keyboard,
         fallback_binder: Binder = _bind_with_pynput,
+        debounce_s: float = 0.5,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self._hotkey = hotkey
         self._on_pressed = on_pressed
         self._primary = primary_binder
         self._fallback = fallback_binder
+        self._debounce_s = debounce_s
+        self._clock = clock
         self._unbind: Callable[[], None] | None = None
 
     def start(self) -> str | None:
         """Returns 'keyboard', 'pynput', or None depending on which (if any) succeeded."""
+        on_pressed = self._on_pressed
+        debounce_s = self._debounce_s
+        clock = self._clock
+        hotkey = self._hotkey
+        debug = _DEBUG
+        last_accepted: list[float] = [float("-inf")]
+        lock = threading.Lock()
+
+        def _wrapped() -> None:
+            now = clock()
+            with lock:
+                if now - last_accepted[0] < debounce_s:
+                    if debug:
+                        log.info("hotkey debounced")
+                    return
+                last_accepted[0] = now
+            if debug:
+                log.info("hotkey fired: %s", hotkey)
+            on_pressed()
+
+        log.info("binding hotkey: %s", self._hotkey)
         try:
-            self._unbind = self._primary(self._hotkey, self._on_pressed)
+            self._unbind = self._primary(self._hotkey, _wrapped)
             return "keyboard"
         except Exception as e:
             log.warning("primary hotkey binder failed (%s); trying fallback", e)
 
         try:
-            self._unbind = self._fallback(self._hotkey, self._on_pressed)
+            self._unbind = self._fallback(self._hotkey, _wrapped)
             return "pynput"
         except Exception as e:
             log.warning("fallback hotkey binder also failed (%s); continuing without PTT", e)

@@ -4,6 +4,9 @@ Network-down cues need to play even when network is down — so they have
 to exist as files before the failure scenario arrives.
 """
 import logging
+import math
+import struct
+import wave as _wave
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -46,3 +49,55 @@ def ensure_tts_assets(*, out_dir: Path, synth: Synth, ext: str = ".pcm") -> None
         except Exception:
             tmp.unlink(missing_ok=True)
             raise
+
+
+def ensure_earcons(cue_dir: Path) -> None:
+    """Generate listen and thinking earcon WAVs if not already present."""
+    cue_dir.mkdir(parents=True, exist_ok=True)
+    for name, gen_fn in [("listen", _gen_listen), ("thinking", _gen_thinking)]:
+        path = cue_dir / f"{name}.wav"
+        if path.exists() and path.stat().st_size > 0:
+            continue
+        _write_earcon_wav(path, gen_fn())
+        log.info("generated earcon %s", path.name)
+
+
+def _write_earcon_wav(path: Path, samples: list, sample_rate: int = 22050) -> None:
+    with _wave.open(str(path), "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(struct.pack(f"<{len(samples)}h", *samples))
+
+
+def _gen_listen(sample_rate: int = 22050) -> list:
+    """Rising chirp 800→1200 Hz, 150ms, with fade envelope."""
+    n = int(sample_rate * 0.15)
+    phase = 0.0
+    samples = []
+    for i in range(n):
+        ratio = i / n
+        f = 800.0 + 400.0 * ratio
+        env = _fade(ratio)
+        samples.append(int(16384 * env * math.sin(phase)))
+        phase += 2 * math.pi * f / sample_rate
+    return samples
+
+
+def _gen_thinking(sample_rate: int = 22050) -> list:
+    """Neutral blip at 900 Hz, 150ms, with fade envelope."""
+    n = int(sample_rate * 0.15)
+    samples = []
+    for i in range(n):
+        ratio = i / n
+        env = _fade(ratio)
+        samples.append(int(14000 * env * math.sin(2 * math.pi * 900.0 * i / sample_rate)))
+    return samples
+
+
+def _fade(ratio: float, ramp: float = 0.15) -> float:
+    if ratio < ramp:
+        return ratio / ramp
+    if ratio > 1.0 - ramp:
+        return (1.0 - ratio) / ramp
+    return 1.0

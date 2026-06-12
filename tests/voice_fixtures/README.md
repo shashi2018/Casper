@@ -3,13 +3,27 @@
 Recorded on the Lenovo for openWakeWord regression coverage. Each file is
 16kHz mono int16 PCM, ≤3 seconds.
 
-- `wake_positive.wav` — user clearly speaks "Hey Jarvis"
-- `wake_negative_speech.wav` — user speaks unrelated content
-- `wake_negative_silence.wav` — ambient room noise, no speech
+| File | Content | Model |
+|------|---------|-------|
+| `wake_positive_jarvis.wav` | "Hey Jarvis" | hey_jarvis (pretrained) |
+| `wake_positive.wav` | "Hey Casper" | hey_casper (custom) |
+| `wake_negative_speech.wav` | Unrelated sentence | both |
+| `wake_negative_silence.wav` | Ambient room tone, no speech | both |
 
-If the v1 wake word changes (e.g., when a custom "Hey Casper" model is
-trained), regenerate `wake_positive.wav` accordingly.
+Tests in `tests/test_voice_wake.py` skip **per pair** — if a fixture or its
+corresponding model file is absent the pair is skipped, not the whole suite.
+This means hey_jarvis tests pass today and hey_casper tests activate
+automatically once both `voice/models/hey_casper.onnx` and
+`wake_positive.wav` exist.
 
-These files are NOT generated automatically — capture them manually with
-a 16kHz mono mic on the actual deployment hardware. Until they exist,
-the tests in tests/test_voice_wake.py will be SKIPPED.
+## Recording
+
+Use the interactive helper — it applies the same mic settings as the live
+voice loop:
+
+```powershell
+.\.venv\Scripts\python.exe tools/record_fixtures.py
+```
+
+These files are NOT committed to git.  Re-record on new hardware or after
+a mic change.

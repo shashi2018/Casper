@@ -67,6 +67,60 @@ def test_both_fail_returns_none_and_warns(caplog):
     assert "continuing without PTT" in caplog.text
 
 
+def test_debounce_suppresses_rapid_duplicates():
+    calls = []
+    captured_cb: list = []
+
+    def primary(hotkey, callback):
+        captured_cb.append(callback)
+        return lambda: None
+
+    now = [0.0]
+    listener = HotkeyListener(
+        hotkey="ctrl+alt+space",
+        on_pressed=lambda: calls.append("pressed"),
+        primary_binder=primary,
+        fallback_binder=lambda *a: lambda: None,
+        debounce_s=0.5,
+        clock=lambda: now[0],
+    )
+    listener.start()
+    cb = captured_cb[0]
+
+    cb()  # t=0.000 → accepted
+    cb()  # t=0.000 → suppressed (< 500ms)
+    cb()  # t=0.000 → suppressed (< 500ms)
+
+    assert len(calls) == 1
+
+
+def test_debounce_allows_after_window():
+    calls = []
+    captured_cb: list = []
+
+    def primary(hotkey, callback):
+        captured_cb.append(callback)
+        return lambda: None
+
+    now = [0.0]
+    listener = HotkeyListener(
+        hotkey="ctrl+alt+space",
+        on_pressed=lambda: calls.append("pressed"),
+        primary_binder=primary,
+        fallback_binder=lambda *a: lambda: None,
+        debounce_s=0.5,
+        clock=lambda: now[0],
+    )
+    listener.start()
+    cb = captured_cb[0]
+
+    cb()           # t=0.0 → accepted
+    now[0] = 0.6   # advance past 500ms window
+    cb()           # t=0.6 → accepted
+
+    assert len(calls) == 2
+
+
 def test_to_pynput_handles_letter_keys():
     """pynput uses <name> only for modifiers/specials; bare letters stay bare."""
     from voice.hotkey import _to_pynput

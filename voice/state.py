@@ -3,7 +3,9 @@
 I/O-free. The orchestrator (voice/__main__.py) feeds events; this module
 just decides the next state.
 """
+import time
 from enum import Enum, auto
+from typing import Callable
 
 
 class State(Enum):
@@ -53,14 +55,29 @@ _TRANSITIONS: dict[tuple[State, Event], State] = {
 }
 
 
+_BARGE_IN_GRACE_S = 1.5
+_BARGE_IN_EVENTS = frozenset({Event.WAKE, Event.HOTKEY_PRESSED})
+
+
 class VoiceState:
-    def __init__(self) -> None:
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self.state: State = State.IDLE
         self.history: list[tuple[State, Event, State]] = []
+        self._clock = clock
+        self._responding_since: float = 0.0
 
     def handle(self, event: Event) -> State:
+        # Suppress barge-in for the first 1.5s of RESPONDING — lets the reply
+        # start before an impatient re-press can cancel it.
+        if (self.state is State.RESPONDING
+                and event in _BARGE_IN_EVENTS
+                and self._clock() - self._responding_since < _BARGE_IN_GRACE_S):
+            return self.state
+
         next_state = _TRANSITIONS.get((self.state, event), self.state)
         if next_state is not self.state:
+            if next_state is State.RESPONDING:
+                self._responding_since = self._clock()
             self.history.append((self.state, event, next_state))
             self.state = next_state
         return self.state

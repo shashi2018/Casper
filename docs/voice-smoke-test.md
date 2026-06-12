@@ -43,6 +43,86 @@ Expected: `CasperVoice` appears in the status table at the bottom, status `Runni
 - `C:\Users\shash\Documents\casper\logs\service-CasperVoice.stderr.log`
 - `C:\Users\shash\Documents\casper\logs\casper-voice.log` (app log via logging_config)
 
+## Custom wake word rollout
+
+Follow these steps to graduate from the `hey_jarvis` stand-in to the trained
+`hey_casper` model.
+
+### 1. Drop the model file
+
+```
+voice/models/hey_casper.onnx
+```
+
+No restart needed yet — just confirm the file is there.
+
+### 2. Enable dual-model mode
+
+Add to `.env`:
+
+```
+VOICE_WAKE_MODELS=hey_jarvis,hey_casper
+VOICE_WAKE_THRESHOLD_HEY_CASPER=0.5
+```
+
+Restart the service:
+
+```powershell
+Restart-Service CasperVoice
+```
+
+Both models are now active.  The service banner will read
+`models:[hey_jarvis | hey_casper]`.
+
+### 3. Record fixtures and run tests
+
+```powershell
+.\.venv\Scripts\python.exe tools/record_fixtures.py
+pytest tests/test_voice_wake.py -v
+```
+
+Expected: `jarvis` pair and `casper` pair both green.
+
+### 4. Calibrate the hey_casper threshold
+
+Enable debug scoring:
+
+```
+VOICE_DEBUG_WAKE=1
+```
+
+Restart, then say "Hey Casper" 10 times at varied distance and volume.
+Check the log for lines like:
+
+```
+wake score [hey_casper]: 0.61 (threshold 0.5)
+```
+
+Record the observed score range.  Set
+`VOICE_WAKE_THRESHOLD_HEY_CASPER` just below the lowest reliable-hit score.
+Typical starting point: **0.45**.
+
+### 5. Dual-model observation week
+
+Leave both phrases active.  Watch debug logs for
+`wake score [hey_casper]` lines during normal computer use (false positives
+from background speech or media).  Raise the threshold if false positives
+appear.
+
+### 6. Retire hey_jarvis
+
+Once hey_casper is stable:
+
+1. Update `.env`:
+   ```
+   VOICE_WAKE_MODELS=hey_casper
+   ```
+2. Remove `VOICE_WAKE_THRESHOLD_HEY_JARVIS` if set.
+3. Restart the service.  Banner will read `models:[hey_casper]`.
+4. Update smoke-test step 3 to say "Hey Casper, what time is it?"
+
+---
+
 ## Common failures
 
 | Symptom | Likely cause | Fix |

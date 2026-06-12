@@ -82,13 +82,14 @@ class Orchestrator:
 
     def _run_turn(self) -> None:
         while True:
-            self._play_cue("ack")
+            self._play_cue("listen")  # rising blip: "I'm recording"
 
             rec_result = self._recorder.record()
             if not rec_result.had_speech:
                 self._play_cue("error")
                 self.state.handle(Event.SILENCE_TIMEOUT)
                 return
+            self._play_cue("thinking")  # neutral blip: "got it, working"
 
             try:
                 stt_result = self._stt.transcribe(rec_result.audio)

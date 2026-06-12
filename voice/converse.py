@@ -8,11 +8,16 @@ Raises:
     AuthFailure  — 401/403; the loop should stop, not retry.
     ConverseError — 5xx, timeouts, transport errors; one-turn failure.
 """
+import logging
 import time
 from dataclasses import dataclass
 from typing import Callable
 
 import httpx
+
+log = logging.getLogger("casper.voice.converse")
+
+_SLOW_THRESHOLD_S = 15.0
 
 
 @dataclass(frozen=True)
@@ -56,10 +61,16 @@ class ConverseClient:
 
         body = {"text": message, "conversation_id": self._conversation_id}
 
+        t0 = time.monotonic()
         try:
             resp = self._http.post("/converse", json=body, headers=headers)
         except httpx.HTTPError as e:
             raise ConverseError(f"transport error: {e}") from e
+        elapsed = time.monotonic() - t0
+        if elapsed > _SLOW_THRESHOLD_S:
+            log.warning("converse slow: %.1fs", elapsed)
+        else:
+            log.info("converse: %.1fs", elapsed)
 
         if resp.status_code in (401, 403):
             raise AuthFailure(f"auth failed: {resp.status_code}")

@@ -89,21 +89,47 @@ def test_responding_tts_done_end_to_idle():
 
 
 def test_responding_barge_in_to_listening():
-    s = VoiceState()
+    now = [0.0]
+    s = VoiceState(clock=lambda: now[0])
     s.handle(Event.WAKE)
     s.handle(Event.STT_DONE)
-    s.handle(Event.RESPONSE_READY)
-    s.handle(Event.WAKE)  # wake during RESPONDING = barge-in
+    s.handle(Event.RESPONSE_READY)  # enters RESPONDING at t=0.0
+    now[0] = 2.0                    # 2s later — past 1.5s grace period
+    s.handle(Event.WAKE)
     assert s.state is State.LISTENING
 
 
 def test_responding_hotkey_barge_in_to_listening():
-    s = VoiceState()
+    now = [0.0]
+    s = VoiceState(clock=lambda: now[0])
     s.handle(Event.WAKE)
     s.handle(Event.STT_DONE)
     s.handle(Event.RESPONSE_READY)
+    now[0] = 2.0
     s.handle(Event.HOTKEY_PRESSED)
     assert s.state is State.LISTENING
+
+
+def test_responding_wake_suppressed_within_grace_period():
+    now = [0.0]
+    s = VoiceState(clock=lambda: now[0])
+    s.handle(Event.WAKE)
+    s.handle(Event.STT_DONE)
+    s.handle(Event.RESPONSE_READY)  # enters RESPONDING at t=0.0
+    now[0] = 1.0                    # 1s in — still within 1.5s grace
+    s.handle(Event.WAKE)
+    assert s.state is State.RESPONDING  # not barged in
+
+
+def test_responding_hotkey_suppressed_within_grace_period():
+    now = [0.0]
+    s = VoiceState(clock=lambda: now[0])
+    s.handle(Event.WAKE)
+    s.handle(Event.STT_DONE)
+    s.handle(Event.RESPONSE_READY)
+    now[0] = 1.0
+    s.handle(Event.HOTKEY_PRESSED)
+    assert s.state is State.RESPONDING
 
 
 # -- ASLEEP transitions --

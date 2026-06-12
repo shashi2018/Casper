@@ -1,8 +1,9 @@
 """WakeListener — fixture-driven openWakeWord regression coverage.
 
-Skipped automatically if fixtures or models aren't present (so CI without
-mic hardware doesn't false-fail). On the Lenovo, fixtures should exist
-and these tests guard against threshold/model regressions.
+Parametrized over (model_spec, fixture) pairs so both hey_jarvis and
+hey_casper can be tested independently.  Each pair skips automatically
+when its fixture WAV or model file is absent — jarvis tests pass today,
+casper tests activate once both hey_casper.onnx and wake_positive.wav exist.
 """
 import wave
 from pathlib import Path
@@ -11,10 +12,16 @@ import numpy as np
 import pytest
 
 from voice.audio import AudioFrame
-from voice.wake import WakeListener
+from voice.wake import MODELS_DIR, WakeListener, resolve_model_spec
 
 FIXTURE_DIR = Path(__file__).parent / "voice_fixtures"
 FRAME_SAMPLES = 480  # 30ms @ 16kHz
+
+# (model_spec, positive_fixture)
+_POSITIVE_PAIRS = [
+    pytest.param("hey_jarvis", "wake_positive_jarvis.wav", id="jarvis"),
+    pytest.param("hey_casper", "wake_positive.wav", id="casper"),
+]
 
 
 def _load_fixture(name: str) -> list[AudioFrame]:
@@ -25,12 +32,19 @@ def _load_fixture(name: str) -> list[AudioFrame]:
         sr = wf.getframerate()
         raw = wf.readframes(wf.getnframes())
     samples = np.frombuffer(raw, dtype=np.int16)
-    # Chunk into 30ms frames
     frames = []
     for i in range(0, len(samples) - FRAME_SAMPLES + 1, FRAME_SAMPLES):
         chunk = samples[i : i + FRAME_SAMPLES]
         frames.append(AudioFrame(samples=chunk, sample_rate=sr))
     return frames
+
+
+def _resolve_or_skip(model_spec: str) -> tuple[str, str]:
+    """Return (oww_arg, model_key) or pytest.skip() if model unavailable."""
+    resolved = resolve_model_spec(model_spec)
+    if resolved is None:
+        pytest.skip(f"model not available: {model_spec}")
+    return resolved
 
 
 def _feed(listener: WakeListener, frames: list[AudioFrame]) -> bool:
@@ -40,40 +54,64 @@ def _feed(listener: WakeListener, frames: list[AudioFrame]) -> bool:
     return False
 
 
-def test_wake_positive_fires():
-    # Load the fixture FIRST so pytest.skip fires before WakeListener tries
-    # to instantiate the openWakeWord Model (which would fail noisily if the
-    # ONNX file isn't present, masking the real "fixtures missing" signal).
-    frames = _load_fixture("wake_positive.wav")
-    listener = WakeListener(model_name="hey_jarvis", threshold=0.5, threshold_during_playback=0.7)
-    fired = _feed(listener, frames)
-    assert fired, "expected 'hey jarvis' fixture to trigger the wake word"
+@pytest.mark.parametrize("model_spec,fixture_name", _POSITIVE_PAIRS)
+def test_wake_positive_fires(model_spec, fixture_name):
+    # Fixture check first — gives cleaner skip message if both are missing.
+    frames = _load_fixture(fixture_name)
+    oww_arg, key = _resolve_or_skip(model_spec)
+    listener = WakeListener(
+        wakeword_models=[oww_arg],
+        model_keys=[key],
+        thresholds={key: 0.5},
+        threshold_during_playback=0.7,
+    )
+    assert _feed(listener, frames), f"expected {model_spec} fixture to trigger wake word"
+
+
+@pytest.mark.parametrize("model_spec,fixture_name", _POSITIVE_PAIRS)
+def test_higher_threshold_during_playback_suppresses_positive(model_spec, fixture_name):
+    """The same audio that fires at threshold=0.5 must not fire at threshold=0.95."""
+    frames = _load_fixture(fixture_name)
+    oww_arg, key = _resolve_or_skip(model_spec)
+
+    listener_normal = WakeListener(
+        wakeword_models=[oww_arg],
+        model_keys=[key],
+        thresholds={key: 0.5},
+        threshold_during_playback=0.95,
+    )
+    listener_normal.set_playing(False)
+    assert _feed(listener_normal, frames)
+
+    listener_playing = WakeListener(
+        wakeword_models=[oww_arg],
+        model_keys=[key],
+        thresholds={key: 0.5},
+        threshold_during_playback=0.95,
+    )
+    listener_playing.set_playing(True)
+    assert not _feed(listener_playing, frames)
 
 
 def test_wake_negative_speech_does_not_fire():
     frames = _load_fixture("wake_negative_speech.wav")
-    listener = WakeListener(model_name="hey_jarvis", threshold=0.5, threshold_during_playback=0.7)
-    fired = _feed(listener, frames)
-    assert not fired, "unrelated speech should not trigger the wake word"
+    oww_arg, key = _resolve_or_skip("hey_jarvis")
+    listener = WakeListener(
+        wakeword_models=[oww_arg],
+        model_keys=[key],
+        thresholds={key: 0.5},
+        threshold_during_playback=0.7,
+    )
+    assert not _feed(listener, frames), "unrelated speech should not trigger wake word"
 
 
 def test_wake_negative_silence_does_not_fire():
     frames = _load_fixture("wake_negative_silence.wav")
-    listener = WakeListener(model_name="hey_jarvis", threshold=0.5, threshold_during_playback=0.7)
-    fired = _feed(listener, frames)
-    assert not fired, "silence should not trigger the wake word"
-
-
-def test_higher_threshold_during_playback_is_stricter():
-    """The same audio that fires at threshold=0.5 may not fire at 0.95."""
-    frames = _load_fixture("wake_positive.wav")
-
-    listener_normal = WakeListener(model_name="hey_jarvis", threshold=0.5, threshold_during_playback=0.95)
-    listener_normal.set_playing(False)
-    assert _feed(listener_normal, frames)
-
-    listener_playing = WakeListener(model_name="hey_jarvis", threshold=0.5, threshold_during_playback=0.95)
-    listener_playing.set_playing(True)
-    # With a near-impossible threshold during "playback", the same positive
-    # fixture should not exceed it.
-    assert not _feed(listener_playing, frames)
+    oww_arg, key = _resolve_or_skip("hey_jarvis")
+    listener = WakeListener(
+        wakeword_models=[oww_arg],
+        model_keys=[key],
+        thresholds={key: 0.5},
+        threshold_during_playback=0.7,
+    )
+    assert not _feed(listener, frames), "silence should not trigger wake word"

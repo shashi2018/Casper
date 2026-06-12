@@ -17,7 +17,7 @@ import logging_config
 from voice.audio import AudioFrame
 from voice.config import load_config
 from voice.converse import ConverseClient
-from voice.firstrun import ensure_tts_assets
+from voice.firstrun import ensure_earcons, ensure_tts_assets
 from voice.hotkey import HotkeyListener
 from voice.mic import MicCapture, make_sounddevice_source, resolve_device
 from voice.orchestrator import Orchestrator
@@ -26,7 +26,7 @@ from voice.sleep import SleepController
 from voice.state import State
 from voice.stt import STTClient
 from voice.tts import TTSPlayer, synthesize
-from voice.wake import WakeListener
+from voice.wake import WakeListener, resolve_model_spec
 
 log = logging_config.setup("casper.voice", "casper-voice.log")
 
@@ -88,7 +88,6 @@ def _pin_output_device(sd) -> None:
 
 CUE_DIR = Path(__file__).parent / "sounds"
 TTS_CACHE_DIR = Path(__file__).parent / "sounds" / "cache"
-WAKE_MODEL_NAME = os.getenv("VOICE_WAKE_MODEL", "hey_jarvis")
 
 
 def _play_wav_file(path: Path) -> None:
@@ -194,6 +193,7 @@ def main() -> None:
     _pin_output_device(sd)
 
     ensure_tts_assets(out_dir=TTS_CACHE_DIR, synth=synthesize)
+    ensure_earcons(cue_dir=CUE_DIR)
     _play_wav_file(CUE_DIR / "boot.wav")
 
     http = httpx.Client(base_url=cfg.api_url, timeout=cfg.api_timeout_s)
@@ -223,10 +223,21 @@ def main() -> None:
     recorder_source = _SubscribingFrameSource(mic)
     recorder = Recorder(source=recorder_source, silence_ms=cfg.silence_ms, max_utterance_s=cfg.max_utterance_s)
 
+    resolved = [resolve_model_spec(s) for s in cfg.wake_models]
+    resolved_pairs = [(oww, key) for r in resolved if r is not None for oww, key in [r]]
+    if not resolved_pairs:
+        log.error("no valid wake models found; cannot start")
+        sys.exit(1)
+    oww_args = [oww for oww, _ in resolved_pairs]
+    model_keys = [key for _, key in resolved_pairs]
+    log.info("wake models: %s", model_keys)
+
     wake = WakeListener(
-        model_name=WAKE_MODEL_NAME,
-        threshold=cfg.wake_threshold,
+        wakeword_models=oww_args,
+        model_keys=model_keys,
+        thresholds=cfg.wake_model_thresholds,
         threshold_during_playback=cfg.wake_threshold_during_playback,
+        cooldown_s=cfg.wake_cooldown_s,
     )
 
     orch = Orchestrator(
@@ -281,7 +292,7 @@ def main() -> None:
     signal.signal(signal.SIGTERM, shutdown)
 
     log.info("casper-voice ready")
-    _banner(f"casper-voice ready - say 'Hey Jarvis' or press {cfg.hotkey}")
+    _banner(f"casper-voice ready - models:[{' | '.join(model_keys)}] or press {cfg.hotkey}")
     try:
         while not orch.should_stop():
             time.sleep(0.2)
